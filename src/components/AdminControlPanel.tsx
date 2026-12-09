@@ -23,15 +23,20 @@ import { User } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
   ADMIN_EMAIL,
-  batchSyncLicensesCloud,
   clearDeviceSlotsCloud,
+  listLicenseSlotsCloud,
   revokeLicenseRecordCloud,
   saveLicenseRecordCloud,
   saveSiteBrandingCloud,
   seedDefaultsToCloud,
   syncSiteBrandingMetaCloud,
 } from '../services/cloudSync';
-import { isStaticHostedFrontend, resolveApiUrl } from '../services/licenseVerifier';
+import {
+  createCloudLicensePayload,
+  isStaticHostedFrontend,
+  resolveApiUrl,
+  syncServerLicenseMetadataToCloud,
+} from '../services/licenseVerifier';
 import {
   Language,
   LicenseRecord,
@@ -117,6 +122,11 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   const [latestProof, setLatestProof] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [cloudSlotsByKeyId, setCloudSlotsByKeyId] = useState<Record<string, BoundDeviceInfo[]>>({});
+
+  const isStaticHostOnly =
+    isStaticHostedFrontend() && !Boolean((import.meta.env.VITE_API_BASE_URL || '').trim());
 
   useEffect(() => {
     setBrandName(branding.brandName);
@@ -129,46 +139,36 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     }
   }, [branding]);
 
-  const syncServerStateToCloud = async (data: BotStatusResponse) => {
-    if (!auth.currentUser) return;
+  const loadCloudDeviceSlots = async (records: LicenseRecord[]) => {
+    if (!isAdmin || records.length === 0) return;
     try {
-      const missingOrOutdated = data.recentKeys.filter((sk) => {
-        const existing = cloudLicenses.find((cl) => cl.keyId === sk.keyId);
-        return !existing || !existing.keyHash || existing.status !== sk.status;
-      });
-      if (missingOrOutdated.length > 0) {
-        await batchSyncLicensesCloud(
-          missingOrOutdated.map((k) => ({
-            keyId: k.keyId,
-            keyHash: k.keyHash,
-            planName: k.planName,
-            durationDays: k.durationDays,
-            maxDevices: k.maxDevices,
-            expiresAtIso: k.expiresAtIso,
-            status: k.status,
-            note: k.note,
-          })),
-          auth.currentUser.uid
-        );
-      }
-
-      if (data.licensePublicKeyJwk || data.customerAppUrl) {
-        await syncSiteBrandingMetaCloud(
-          {
-            customerAppUrl: data.customerAppUrl || undefined,
-            licensePublicKeyJwk: data.licensePublicKeyJwk || undefined,
-          },
-          auth.currentUser.uid
-        );
-      }
+      const target = records.slice(0, 30);
+      const entries = await Promise.all(
+        target.map(async (lic) => {
+          const slots = await listLicenseSlotsCloud(lic.keyId);
+          return [
+            lic.keyId,
+            slots.map((s) => ({
+              deviceId: s.deviceId,
+              deviceLabel: s.deviceLabel,
+              boundAtIso: s.boundAtIso,
+              lastSeenIso: s.boundAtIso,
+            })),
+          ] as const;
+        })
+      );
+      setCloudSlotsByKeyId(Object.fromEntries(entries));
     } catch {
-      // Non-blocking sync
+      // Non-blocking slot read
     }
   };
 
   const loadBotStatus = async () => {
     if (!isAdmin || !auth.currentUser) return;
-    if (isStaticHostedFrontend() && !import.meta.env.VITE_API_BASE_URL) return;
+    if (isStaticHostOnly) {
+      await loadCloudDeviceSlots(cloudLicenses);
+      return;
+    }
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch(resolveApiUrl('/api/admin/bot-status'), {
@@ -180,18 +180,78 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
         setCustomerUrlInput(
           (prev) => prev || data.customerAppUrl || branding.customerAppUrl || window.location.origin
         );
-        void syncServerStateToCloud(data);
       }
     } catch {
       // Ignore transient load error
     }
   };
 
+  // Auto-sync whenever botStatus or cloudLicenses updates
   useEffect(() => {
-    if (isAdmin) {
-      void loadBotStatus();
-    }
+    if (!isAdmin || !auth.currentUser || !botStatus) return;
+    void syncServerLicenseMetadataToCloud({
+      uid: auth.currentUser.uid,
+      recentKeys: botStatus.recentKeys,
+      cloudLicenses,
+      customerAppUrl: botStatus.customerAppUrl,
+      licensePublicKeyJwk: botStatus.licensePublicKeyJwk,
+    }).catch(() => {
+      // Non-blocking auto-sync
+    });
+  }, [isAdmin, user?.uid, botStatus, cloudLicenses]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void loadBotStatus();
+    if (isStaticHostOnly) return;
+
+    const timer = window.setInterval(() => void loadBotStatus(), 15_000);
+    const onFocus = () => void loadBotStatus();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [isAdmin, user?.uid]);
+
+  useEffect(() => {
+    if (isAdmin && isStaticHostOnly && cloudLicenses.length > 0) {
+      void loadCloudDeviceSlots(cloudLicenses);
+    }
+  }, [isAdmin, isStaticHostOnly, cloudLicenses]);
+
+  const handleManualCloudSync = async () => {
+    if (!isAdmin || !auth.currentUser) return;
+    setSyncingCloud(true);
+    try {
+      await loadBotStatus();
+      if (!botStatus) {
+        onToast(
+          lang === 'my'
+            ? 'Server မှ Telegram Key များကို AI Studio App ထဲမှ ဝင် Sync လုပ်ပေးပါ။'
+            : 'Open Admin & Bot inside AI Studio to sync server Telegram keys to Cloud.'
+        );
+        return;
+      }
+      const res = await syncServerLicenseMetadataToCloud({
+        uid: auth.currentUser.uid,
+        recentKeys: botStatus.recentKeys,
+        cloudLicenses,
+        customerAppUrl: botStatus.customerAppUrl,
+        licensePublicKeyJwk: botStatus.licensePublicKeyJwk,
+        forceAllKeys: true,
+      });
+      onToast(
+        lang === 'my'
+          ? `Cloud Firestore သို့ Key (${res.syncedKeys} ခု) နှင့် Public Verification Key ကို Sync လုပ်ပြီးပါပြီ။`
+          : `Synced ${res.syncedKeys} license key(s) and Public Key to Cloud Firestore.`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Cloud sync failed.');
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -268,36 +328,46 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   const handleSaveCustomerUrl = async () => {
     if (!auth.currentUser) return;
     const cleanTarget = customerUrlInput.trim().replace(/\/+$/, '');
+    if (!cleanTarget) return;
     setSavingUrl(true);
     try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch(resolveApiUrl('/api/admin/set-public-url'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ publicAppUrl: cleanTarget }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        await syncSiteBrandingMetaCloud(
-          {
-            customerAppUrl: data.publicAppUrl || cleanTarget,
-            licensePublicKeyJwk:
-              botStatus?.licensePublicKeyJwk || branding.licensePublicKeyJwk || undefined,
-          },
-          auth.currentUser.uid
-        );
-        await loadBotStatus();
-        onToast(
-          lang === 'my'
-            ? 'Telegram Bot တွင် ထည့်ပေးမည့် GitHub / Customer Link သိမ်းဆည်းပြီးပါပြီ။'
-            : 'Saved GitHub / Customer link for Telegram Bot replies.'
-        );
-      } else {
-        onToast(data.error || 'Failed to save customer URL.');
+      let savedUrl = cleanTarget;
+      if (!isStaticHostOnly) {
+        try {
+          const token = await auth.currentUser.getIdToken();
+          const res = await fetch(resolveApiUrl('/api/admin/set-public-url'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ publicAppUrl: cleanTarget }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            savedUrl = data.publicAppUrl || cleanTarget;
+          }
+        } catch {
+          // Fall back to direct Firestore update
+        }
       }
+
+      await syncSiteBrandingMetaCloud(
+        {
+          customerAppUrl: savedUrl,
+          licensePublicKeyJwk:
+            botStatus?.licensePublicKeyJwk || branding.licensePublicKeyJwk || undefined,
+        },
+        auth.currentUser.uid
+      );
+      await loadBotStatus();
+      onToast(
+        lang === 'my'
+          ? 'GitHub / Customer Link ကို သိမ်းဆည်းပြီးပါပြီ။'
+          : 'Saved GitHub / Customer link.'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save customer URL.');
     } finally {
       setSavingUrl(false);
     }
@@ -322,46 +392,78 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     if (!auth.currentUser) return;
     setGenerating(true);
     try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch(resolveApiUrl('/api/admin/generate-key'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          durationDays: days,
-          maxDevices: devices,
-          note: noteText,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onToast(data.error || 'Failed to generate key.');
-        return;
+      if (!isStaticHostOnly) {
+        try {
+          const token = await auth.currentUser.getIdToken();
+          const res = await fetch(resolveApiUrl('/api/admin/generate-key'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              durationDays: days,
+              maxDevices: devices,
+              note: noteText,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            setLatestKey(data.keyCode);
+            setLatestProof(data.proof || null);
+            setGenNote('');
+            await saveLicenseRecordCloud(
+              {
+                keyId: data.keyId,
+                keyHash: data.keyHash,
+                planName: data.planName,
+                durationDays: data.durationDays,
+                maxDevices: data.maxDevices,
+                expiresAtIso: data.expiresAtIso,
+                status: 'active',
+                note: noteText,
+              },
+              auth.currentUser.uid
+            );
+            await loadBotStatus();
+            onToast(
+              lang === 'my'
+                ? `License Key (${devices} Device) ထုတ်ပေးပြီး Cloud သို့ Sync လုပ်ပြီးပါပြီ။`
+                : `Generated license key (${devices} device limit) and synced to Cloud.`
+            );
+            return;
+          }
+        } catch {
+          // Fall through to direct browser Firestore generation
+        }
       }
-      setLatestKey(data.keyCode);
-      setLatestProof(data.proof || null);
-      setGenNote('');
+
+      // Direct Cloud Firestore generation (works on GitHub Pages without AI Studio server)
+      const generated = await createCloudLicensePayload(days, devices, noteText);
       await saveLicenseRecordCloud(
         {
-          keyId: data.keyId,
-          keyHash: data.keyHash,
-          planName: data.planName,
-          durationDays: data.durationDays,
-          maxDevices: data.maxDevices,
-          expiresAtIso: data.expiresAtIso,
+          keyId: generated.keyId,
+          keyHash: generated.keyHash,
+          planName: generated.planName,
+          durationDays: generated.durationDays,
+          maxDevices: generated.maxDevices,
+          expiresAtIso: generated.expiresAtIso,
           status: 'active',
-          note: noteText,
+          note: generated.note,
         },
         auth.currentUser.uid
       );
-      await loadBotStatus();
+      setLatestKey(generated.keyCode);
+      setLatestProof(null);
+      setGenNote('');
+      await loadCloudDeviceSlots(cloudLicenses);
       onToast(
         lang === 'my'
-          ? `License Key (${devices} Device) ထုတ်ပေးပြီးပါပြီ။`
-          : `Generated license key (${devices} device limit).`
+          ? `Cloud License Key (${devices} Device) ကို GitHub Page မှ တိုက်ရိုက်ထုတ်ပြီးပါပြီ။`
+          : `Generated & saved Cloud License Key (${devices} device limit).`
       );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to generate key.');
     } finally {
       setGenerating(false);
     }
@@ -369,24 +471,27 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
   const handleResetDevices = async (keyId: string) => {
     if (!auth.currentUser) return;
-    const token = await auth.currentUser.getIdToken();
-    try {
-      await fetch(resolveApiUrl('/api/admin/reset-devices'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ keyId }),
-      });
-    } catch {
-      // Continue clearing Firestore slots
+    if (!isStaticHostOnly) {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        await fetch(resolveApiUrl('/api/admin/reset-devices'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ keyId }),
+        });
+      } catch {
+        // Continue clearing Firestore slots
+      }
     }
     try {
       await clearDeviceSlotsCloud(keyId);
     } catch {
       // Ignore if no cloud slots exist
     }
+    setCloudSlotsByKeyId((prev) => ({ ...prev, [keyId]: [] }));
     await loadBotStatus();
     onToast(
       lang === 'my'
@@ -397,18 +502,20 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
   const handleRevoke = async (keyId: string) => {
     if (!auth.currentUser) return;
-    const token = await auth.currentUser.getIdToken();
-    try {
-      await fetch(resolveApiUrl('/api/admin/revoke-key'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ keyId }),
-      });
-    } catch {
-      // Continue revoking in Firestore
+    if (!isStaticHostOnly) {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        await fetch(resolveApiUrl('/api/admin/revoke-key'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ keyId }),
+        });
+      } catch {
+        // Continue revoking in Firestore
+      }
     }
     try {
       await revokeLicenseRecordCloud(keyId);
@@ -508,11 +615,16 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
     for (const sk of botStatus?.recentKeys || []) {
       seen.add(sk.keyId);
-      combined.push(sk);
+      const cloudSlots = cloudSlotsByKeyId[sk.keyId] || [];
+      combined.push({
+        ...sk,
+        boundDevices: sk.boundDevices.length > 0 ? sk.boundDevices : cloudSlots,
+      });
     }
     for (const fl of cloudLicenses) {
       if (!seen.has(fl.keyId)) {
         const srv = serverKeysById.get(fl.keyId);
+        const cloudSlots = cloudSlotsByKeyId[fl.keyId] || [];
         combined.push({
           keyId: fl.keyId,
           keyCode: srv?.keyCode,
@@ -521,12 +633,19 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           expiresAtIso: fl.expiresAtIso,
           status: fl.status,
           note: fl.note,
-          boundDevices: srv?.boundDevices || [],
+          boundDevices: srv?.boundDevices?.length ? srv.boundDevices : cloudSlots,
         });
       }
     }
     return combined;
   })();
+
+  const publicKeySynced = Boolean(branding.licensePublicKeyJwk);
+  const cloudKeyIdSet = new Set(cloudLicenses.filter((c) => Boolean(c.keyHash)).map((c) => c.keyId));
+  const serverKeysCount = botStatus?.recentKeys?.length || 0;
+  const serverKeysSyncedCount = (botStatus?.recentKeys || []).filter((k) =>
+    cloudKeyIdSet.has(k.keyId)
+  ).length;
 
   const activeCustomerUrl = (
     botStatus?.customerAppUrl ||
@@ -941,6 +1060,46 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             </div>
           )}
 
+          {/* GitHub Pages Cloud Sync Status Banner */}
+          <div
+            className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              publicKeySynced && (isStaticHostOnly || serverKeysSyncedCount === serverKeysCount)
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-950'
+            }`}
+          >
+            <div className="space-y-0.5">
+              <div className="font-semibold">
+                {lang === 'my'
+                  ? `GitHub Pages Offline Verification: ${publicKeySynced ? 'Synced & Ready' : 'Not Synced Yet'}`
+                  : `GitHub Pages Cloud Verification: ${publicKeySynced ? 'Synced & Ready' : 'Sync Required'}`}
+              </div>
+              <div className="text-[11px] opacity-90">
+                {isStaticHostOnly
+                  ? lang === 'my'
+                    ? `Cloud License စာရင်း (${cloudLicenses.length} ခု) အသင့်ဖြစ်နေပါသည်။ GitHub Page မှ Key အသစ်တိုက်ရိုက်ထုတ်နိုင်ပါသည်။ Telegram Bot Key များ Sync ရန် AI Studio App ကို တစ်ကြိမ်ဖွင့်ပေးပါ။`
+                    : `${cloudLicenses.length} key(s) synced in Cloud Firestore. You can generate Cloud keys directly below, or open AI Studio once to sync Telegram Bot keys.`
+                  : lang === 'my'
+                    ? `Telegram / Server Key (${serverKeysSyncedCount}/${serverKeysCount} ခု) ကို Cloud Firestore သို့ Sync လုပ်ထားပါသည်။`
+                    : `Telegram / Server keys synced to Cloud Firestore: ${serverKeysSyncedCount}/${serverKeysCount}`}
+              </div>
+            </div>
+            {!isStaticHostOnly && (
+              <button
+                type="button"
+                disabled={syncingCloud}
+                onClick={handleManualCloudSync}
+                className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {syncingCloud
+                  ? 'Syncing...'
+                  : lang === 'my'
+                    ? 'Cloud သို့ Sync လုပ်မည်'
+                    : 'Sync to Cloud Now'}
+              </button>
+            )}
+          </div>
+
           {/* Direct Key Generator with Duration + Device Limit */}
           <div className="pt-2 border-t border-slate-100 space-y-3">
             <div className="text-xs font-semibold text-slate-900">
@@ -1110,7 +1269,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                           )}
                         </button>
                       )}
-                      {lic.boundDevices.length > 0 && (
+                      {(lic.boundDevices.length > 0 || (isStaticHostOnly && lic.status === 'active')) && (
                         <button
                           type="button"
                           onClick={() => handleResetDevices(lic.keyId)}

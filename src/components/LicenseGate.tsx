@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -27,6 +27,7 @@ import solarArrayHeroImg from '../assets/images/solar_array_hero_1796565359671.j
 interface LicenseGateProps {
   lang: Language;
   branding: SiteBranding;
+  brandingLoaded?: boolean;
   lockNotice?: LicenseLockNotice | null;
   onActivateLicense: (lic: ActivatedLicense) => void;
   onAdminSignIn: () => Promise<void>;
@@ -36,6 +37,7 @@ interface LicenseGateProps {
 export const LicenseGate: React.FC<LicenseGateProps> = ({
   lang,
   branding,
+  brandingLoaded = false,
   lockNotice,
   onActivateLicense,
   onAdminSignIn,
@@ -43,6 +45,8 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
 }) => {
   const [keyInput, setKeyInput] = useState('');
   const [proofSig, setProofSig] = useState<string | undefined>(undefined);
+  const [pendingUrlActivation, setPendingUrlActivation] = useState(false);
+  const pendingUrlPayloadRef = useRef<{ key: string; sig?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorReason, setErrorReason] = useState<string | null>(null);
@@ -51,30 +55,8 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
   const deviceId = getOrCreateDeviceId();
   const deviceLabel = getDeviceLabel();
 
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlKey = params.get('key');
-      const urlSig = params.get('sig');
-      if (urlKey) {
-        setKeyInput(urlKey.trim().toUpperCase());
-        if (urlSig) {
-          setProofSig(urlSig.trim());
-        }
-        params.delete('key');
-        params.delete('sig');
-        const nextSearch = params.toString();
-        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-        window.history.replaceState({}, '', nextUrl);
-      }
-    } catch {
-      // Ignore URL parse error
-    }
-  }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = keyInput.trim().toUpperCase();
+  const verifyAndActivate = async (rawKey: string, sigOverride?: string) => {
+    const trimmed = rawKey.trim().toUpperCase();
     if (!trimmed) return;
 
     setLoading(true);
@@ -84,7 +66,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
     try {
       const data = await verifyLicenseUniversal({
         licenseKey: trimmed,
-        proofSig,
+        proofSig: sigOverride,
         deviceId,
         deviceLabel,
         branding,
@@ -110,10 +92,19 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
               ? 'ဤ License Key ကို Admin မှ ပိတ်သိမ်းထားပါသည်။'
               : 'This license key has been revoked by the administrator.'
           );
+        } else if (data.reason === 'unverified_offline') {
+          setError(
+            lang === 'my'
+              ? 'ဤ Key ကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ (သို့မဟုတ်) Telegram မှ 1-Click Open Link ဖြင့် ဖွင့်ရန် လိုအပ်ပါသည်။ Telegram Bot မှ ပို့ပေးသော "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ (သို့) Admin မှ AI Studio App ရှိ "Admin & Bot" ကို တစ်ကြိမ်ဖွင့်ပြီး Sync လုပ်ပေးပါ။'
+              : 'Unable to verify this key offline yet. Please tap the signed "1-Click Open" link sent by the Telegram Bot, or ask Admin to open AI Studio once to sync Telegram keys to Cloud Firestore.'
+          );
         } else {
-          setError(data.error || 'Invalid license key.');
+          setError(
+            lang === 'my'
+              ? data.error || 'License Key မှားယွင်းနေပါသည်။'
+              : data.error || 'Invalid license key.'
+          );
         }
-        setLoading(false);
         return;
       }
 
@@ -124,13 +115,69 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
         maxDevices: data.maxDevices || 1,
         expiresAtIso: data.expiresAtIso || '',
         activatedAtIso: new Date().toISOString(),
-        proofSig,
+        proofSig: sigOverride,
       });
     } catch {
-      setError('Unable to verify license key.');
+      setError(
+        lang === 'my'
+          ? 'License Key စစ်ဆေး၍ မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။'
+          : 'Unable to verify license key.'
+      );
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlKey = params.get('key');
+      const urlSig = params.get('sig');
+      if (urlKey) {
+        const cleanedKey = urlKey.trim().toUpperCase();
+        const cleanedSig = urlSig ? urlSig.trim() : undefined;
+        setKeyInput(cleanedKey);
+        if (cleanedSig) {
+          setProofSig(cleanedSig);
+        }
+        pendingUrlPayloadRef.current = { key: cleanedKey, sig: cleanedSig };
+        setPendingUrlActivation(true);
+
+        params.delete('key');
+        params.delete('sig');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!pendingUrlActivation || !pendingUrlPayloadRef.current) return;
+
+    const triggerActivation = () => {
+      const payload = pendingUrlPayloadRef.current;
+      pendingUrlPayloadRef.current = null;
+      setPendingUrlActivation(false);
+      if (payload) {
+        void verifyAndActivate(payload.key, payload.sig);
+      }
+    };
+
+    if (brandingLoaded) {
+      triggerActivation();
+      return;
+    }
+
+    const fallbackTimer = window.setTimeout(triggerActivation, 1600);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [pendingUrlActivation, brandingLoaded]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifyAndActivate(keyInput, proofSig);
   };
 
   const botLink = branding.telegramBotUsername
@@ -278,7 +325,10 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                     <input
                       type="text"
                       value={keyInput}
-                      onChange={(e) => setKeyInput(e.target.value)}
+                      onChange={(e) => {
+                        setKeyInput(e.target.value);
+                        setProofSig(undefined);
+                      }}
                       placeholder="USD-PRO30D-20270106-D1-..."
                       className="w-full h-11 pl-9 pr-3 text-sm font-mono uppercase border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
                     />

@@ -1,8 +1,10 @@
 import { SiteBranding } from '../types/solar';
 import {
+  batchSyncLicensesCloud,
   bindDeviceSlotCloud,
   checkFirestoreLicenseStatus,
   getCloudLicenseDoc,
+  syncSiteBrandingMetaCloud,
 } from './cloudSync';
 
 export interface ParsedLicenseInfo {
@@ -17,7 +19,7 @@ export interface ParsedLicenseInfo {
 
 export interface LicenseVerifyResult {
   valid: boolean;
-  reason?: 'invalid' | 'revoked' | 'expired' | 'device_limit';
+  reason?: 'invalid' | 'revoked' | 'expired' | 'device_limit' | 'unverified_offline';
   keyId?: string;
   planName?: string;
   maxDevices?: number;
@@ -131,12 +133,72 @@ export function parseLicenseKeyFormat(rawKey: string): ParsedLicenseInfo {
   };
 }
 
-async function computeSha256Hex(value: string): Promise<string> {
+export async function computeSha256Hex(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
   const digest = await window.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+export async function createCloudLicensePayload(
+  durationDays: number,
+  maxDevices: number,
+  note: string
+): Promise<{
+  keyCode: string;
+  keyId: string;
+  keyHash: string;
+  planName: string;
+  durationDays: number;
+  maxDevices: number;
+  expiresAtIso: string;
+  note: string;
+}> {
+  const safeDays = Math.max(1, Math.min(36500, Math.round(durationDays)));
+  const safeDevices = Math.max(1, Math.min(50, Math.round(maxDevices)));
+  const planCode =
+    safeDays >= 3650
+      ? 'LIFE'
+      : safeDays >= 365
+        ? 'PRO1Y'
+        : safeDays >= 90
+          ? 'PRO90'
+          : `PRO${safeDays}D`;
+
+  const now = new Date();
+  const expiryDate = new Date(now.getTime() + safeDays * 86400_000);
+  const expiryStamp =
+    safeDays >= 3650
+      ? 'LIFE'
+      : `${expiryDate.getUTCFullYear()}${String(expiryDate.getUTCMonth() + 1).padStart(2, '0')}${String(expiryDate.getUTCDate()).padStart(2, '0')}`;
+
+  const idBytes = new Uint8Array(4);
+  const sigBytes = new Uint8Array(5);
+  window.crypto.getRandomValues(idBytes);
+  window.crypto.getRandomValues(sigBytes);
+
+  const toUpperHex = (arr: Uint8Array) =>
+    Array.from(arr)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase();
+
+  const keyId = toUpperHex(idBytes);
+  const sig = toUpperHex(sigBytes);
+  const keyCode = `USD-${planCode}-${expiryStamp}-D${safeDevices}-${keyId}-${sig}`;
+  const keyHash = await computeSha256Hex(keyCode);
+
+  return {
+    keyCode,
+    keyId,
+    keyHash,
+    planName: safeDays >= 3650 ? 'Lifetime Pro' : `${safeDays}-Day Pro`,
+    durationDays: safeDays,
+    maxDevices: safeDevices,
+    expiresAtIso: safeDays >= 3650 ? '2099-12-31T23:59:59.000Z' : expiryDate.toISOString(),
+    note: note.trim().slice(0, 160),
+  };
 }
 
 function base64UrlToUint8Array(b64url: string): Uint8Array<ArrayBuffer> {
@@ -358,8 +420,70 @@ export async function verifyLicenseUniversal(params: {
 
   return {
     valid: false,
-    reason: 'invalid',
+    reason: 'unverified_offline',
+    keyId: parsed.keyId,
     error:
       'Unable to verify this key offline. Please open the 1-Click link from Telegram or ask Admin to sync keys in Admin Panel.',
   };
+}
+
+export interface ServerKeySyncItem {
+  keyId: string;
+  keyHash?: string;
+  planName: string;
+  durationDays: number;
+  maxDevices: number;
+  expiresAtIso: string;
+  status: 'active' | 'revoked';
+  note: string;
+}
+
+export async function syncServerLicenseMetadataToCloud(params: {
+  uid: string;
+  recentKeys: ServerKeySyncItem[];
+  cloudLicenses?: Array<{ keyId: string; keyHash?: string; status: 'active' | 'revoked' }>;
+  customerAppUrl?: string;
+  licensePublicKeyJwk?: string;
+  forceAllKeys?: boolean;
+}): Promise<{ syncedKeys: number; syncedMeta: boolean }> {
+  const existingMap = new Map(
+    (params.cloudLicenses || []).map((c) => [c.keyId, c])
+  );
+
+  const toSync = params.forceAllKeys
+    ? params.recentKeys
+    : params.recentKeys.filter((sk) => {
+        const existing = existingMap.get(sk.keyId);
+        return !existing || !existing.keyHash || existing.status !== sk.status;
+      });
+
+  if (toSync.length > 0) {
+    await batchSyncLicensesCloud(
+      toSync.map((k) => ({
+        keyId: k.keyId,
+        keyHash: k.keyHash,
+        planName: k.planName,
+        durationDays: k.durationDays,
+        maxDevices: k.maxDevices,
+        expiresAtIso: k.expiresAtIso,
+        status: k.status,
+        note: k.note,
+      })),
+      params.uid
+    );
+  }
+
+  let syncedMeta = false;
+  if (params.licensePublicKeyJwk || params.customerAppUrl) {
+    await syncSiteBrandingMetaCloud(
+      {
+        customerAppUrl: params.customerAppUrl || undefined,
+        licensePublicKeyJwk: params.licensePublicKeyJwk || undefined,
+      },
+      params.uid
+    );
+    syncedMeta = true;
+  }
+
+  return { syncedKeys: toSync.length, syncedMeta };
 }

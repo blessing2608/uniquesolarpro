@@ -161,7 +161,7 @@ export interface ActivatedLicense {
 }
 
 export interface LicenseLockNotice {
-  reason: 'expired' | 'revoked' | 'device_limit' | 'invalid';
+  reason: 'expired' | 'revoked' | 'device_limit' | 'invalid' | 'unverified_offline';
   message: string;
   expiredAtIso?: string;
 }

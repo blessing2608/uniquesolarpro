@@ -36,7 +36,12 @@ import {
   upsertInverterCloud,
   upsertSolarPanelCloud,
 } from './services/cloudSync';
-import { verifyLicenseUniversal } from './services/licenseVerifier';
+import {
+  isStaticHostedFrontend,
+  resolveApiUrl,
+  syncServerLicenseMetadataToCloud,
+  verifyLicenseUniversal,
+} from './services/licenseVerifier';
 import {
   ActivatedLicense,
   Inverter,
@@ -91,6 +96,7 @@ export default function App() {
   const [branding, setBranding] = useState<SiteBranding>(DEFAULT_BRANDING);
   const [cloudLicenses, setCloudLicenses] = useState<LicenseRecord[]>([]);
   const [hasLoadedCloud, setHasLoadedCloud] = useState(false);
+  const [brandingLoaded, setBrandingLoaded] = useState(false);
 
   const [activatedLicense, setActivatedLicense] = useState<ActivatedLicense | null>(() => {
     try {
@@ -174,6 +180,7 @@ export default function App() {
       setHasLoadedCloud(true);
     });
     const unsubBranding = subscribeSiteBranding((b) => {
+      setBrandingLoaded(true);
       if (b) setBranding(b);
     });
     return () => {
@@ -191,6 +198,57 @@ export default function App() {
     }
     return subscribeAdminLicenses(isAdmin, setCloudLicenses);
   }, [authReady, isAdmin]);
+
+  // Background auto-sync of Telegram/server keys & ECDSA public key to Cloud Firestore whenever Admin opens AI Studio
+  useEffect(() => {
+    if (!authReady || !isAdmin || !user) return;
+    if (isStaticHostedFrontend() && !import.meta.env.VITE_API_BASE_URL) return;
+
+    let cancelled = false;
+    const syncNow = async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch(resolveApiUrl('/api/admin/bot-status'), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          customerAppUrl?: string;
+          licensePublicKeyJwk?: string;
+          recentKeys?: Array<{
+            keyId: string;
+            keyHash?: string;
+            planName: string;
+            durationDays: number;
+            maxDevices: number;
+            expiresAtIso: string;
+            status: 'active' | 'revoked';
+            note: string;
+          }>;
+        };
+        if (cancelled) return;
+        await syncServerLicenseMetadataToCloud({
+          uid: user.uid,
+          recentKeys: data.recentKeys || [],
+          cloudLicenses,
+          customerAppUrl: data.customerAppUrl,
+          licensePublicKeyJwk: data.licensePublicKeyJwk,
+        });
+      } catch {
+        // Non-blocking background sync
+      }
+    };
+
+    void syncNow();
+    const timer = window.setInterval(() => void syncNow(), 25_000);
+    const onFocus = () => void syncNow();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [authReady, isAdmin, user?.uid, cloudLicenses.length]);
 
   // Keep selected IDs valid whenever cloud catalog updates
   useEffect(() => {
@@ -434,6 +492,7 @@ export default function App() {
       <LicenseGate
         lang={lang}
         branding={branding}
+        brandingLoaded={brandingLoaded}
         lockNotice={lockNotice}
         onActivateLicense={handleActivateLicense}
         onAdminSignIn={handleAdminSignIn}

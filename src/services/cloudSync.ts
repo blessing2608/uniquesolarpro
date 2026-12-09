@@ -511,7 +511,23 @@ export async function saveLicenseRecordCloud(
 ): Promise<void> {
   const docId = sanitizeId(record.keyId);
   const path = `licenses/${docId}`;
+  const docRef = doc(db, 'licenses', docId);
   try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const updatePayload: Record<string, unknown> = {
+        maxDevices: Math.max(1, Math.min(50, Math.round(record.maxDevices || 1))),
+        status: record.status === 'revoked' ? 'revoked' : 'active',
+        note: clampString(record.note || '', 160),
+        updatedAt: serverTimestamp(),
+      };
+      if (record.keyHash) {
+        updatePayload.keyHash = clampString(record.keyHash, 64);
+      }
+      await updateDoc(docRef, updatePayload);
+      return;
+    }
+
     const payload: Record<string, unknown> = {
       keyId: clampString(record.keyId, 64),
       planName: clampString(record.planName, 60),
@@ -527,9 +543,9 @@ export async function saveLicenseRecordCloud(
     if (record.keyHash) {
       payload.keyHash = clampString(record.keyHash, 64);
     }
-    await setDoc(doc(db, 'licenses', docId), payload);
+    await setDoc(docRef, payload);
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -539,26 +555,47 @@ export async function batchSyncLicensesCloud(
 ): Promise<void> {
   if (records.length === 0) return;
   try {
-    for (let i = 0; i < records.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const rec of records.slice(i, i + 400)) {
+    const checks = await Promise.all(
+      records.map(async (rec) => {
         const docId = sanitizeId(rec.keyId);
-        const payload: Record<string, unknown> = {
-          keyId: clampString(rec.keyId, 64),
-          planName: clampString(rec.planName, 60),
-          durationDays: Math.max(1, Math.min(36500, Math.round(rec.durationDays))),
-          maxDevices: Math.max(1, Math.min(50, Math.round(rec.maxDevices || 1))),
-          expiresAtIso: clampString(rec.expiresAtIso, 40),
-          status: rec.status === 'revoked' ? 'revoked' : 'active',
-          note: clampString(rec.note || '', 160),
-          createdBy: uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        if (rec.keyHash) {
-          payload.keyHash = clampString(rec.keyHash, 64);
+        const snap = await getDoc(doc(db, 'licenses', docId));
+        return { rec, docId, exists: snap.exists() };
+      })
+    );
+
+    for (let i = 0; i < checks.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const { rec, docId, exists } of checks.slice(i, i + 400)) {
+        const ref = doc(db, 'licenses', docId);
+        if (exists) {
+          const updatePayload: Record<string, unknown> = {
+            maxDevices: Math.max(1, Math.min(50, Math.round(rec.maxDevices || 1))),
+            status: rec.status === 'revoked' ? 'revoked' : 'active',
+            note: clampString(rec.note || '', 160),
+            updatedAt: serverTimestamp(),
+          };
+          if (rec.keyHash) {
+            updatePayload.keyHash = clampString(rec.keyHash, 64);
+          }
+          batch.update(ref, updatePayload);
+        } else {
+          const payload: Record<string, unknown> = {
+            keyId: clampString(rec.keyId, 64),
+            planName: clampString(rec.planName, 60),
+            durationDays: Math.max(1, Math.min(36500, Math.round(rec.durationDays))),
+            maxDevices: Math.max(1, Math.min(50, Math.round(rec.maxDevices || 1))),
+            expiresAtIso: clampString(rec.expiresAtIso, 40),
+            status: rec.status === 'revoked' ? 'revoked' : 'active',
+            note: clampString(rec.note || '', 160),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (rec.keyHash) {
+            payload.keyHash = clampString(rec.keyHash, 64);
+          }
+          batch.set(ref, payload);
         }
-        batch.set(doc(db, 'licenses', docId), payload);
       }
       await batch.commit();
     }
@@ -683,6 +720,25 @@ export async function bindDeviceSlotCloud(
     boundCount: labels.length,
     boundLabels: labels,
   };
+}
+
+export async function listLicenseSlotsCloud(
+  keyId: string
+): Promise<Array<{ deviceId: string; deviceLabel: string; boundAtIso: string }>> {
+  const docId = sanitizeId(keyId);
+  try {
+    const snap = await getDocs(collection(db, 'licenses', docId, 'slots'));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        deviceId: String(data.deviceId || d.id),
+        deviceLabel: String(data.deviceLabel || 'Device'),
+        boundAtIso: String(data.boundAtIso || ''),
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function clearDeviceSlotsCloud(keyId: string): Promise<void> {
