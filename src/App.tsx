@@ -3,7 +3,6 @@ import {
   Cloud,
   Download,
   FileSpreadsheet,
-  KeyRound,
   Languages,
   LogIn,
   Shield,
@@ -14,6 +13,7 @@ import { AdminControlPanel } from './components/AdminControlPanel';
 import { DatabaseManager } from './components/DatabaseManager';
 import { EngineeringGuide } from './components/EngineeringGuide';
 import { LicenseGate } from './components/LicenseGate';
+import { PlanCountdownBadge } from './components/PlanCountdownBadge';
 import { StringSizerWorkspace } from './components/StringSizerWorkspace';
 import {
   CLIMATE_PRESETS,
@@ -652,14 +652,26 @@ export default function App() {
                 Admin Active
               </button>
             ) : activatedLicense ? (
-              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-amber-800 whitespace-nowrap shrink-0 tabular-nums">
-                <KeyRound className="w-3.5 h-3.5" />
-                {activatedLicense.planName} ·{' '}
-                {activatedLicense.expiresAtIso.startsWith('2099')
-                  ? 'Lifetime'
-                  : activatedLicense.expiresAtIso.slice(0, 10)}{' '}
-                · {activatedLicense.maxDevices || 1} Dev
-              </span>
+              <PlanCountdownBadge
+                license={activatedLicense}
+                lang={lang}
+                onExpired={() => {
+                  setLockNotice({
+                    reason: 'expired',
+                    expiredAtIso: activatedLicense.expiresAtIso,
+                    message:
+                      lang === 'my'
+                        ? `သင်၏ License သက်တမ်း (${activatedLicense.expiresAtIso.slice(0, 10)}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။`
+                        : `Your license expired on ${activatedLicense.expiresAtIso.slice(0, 10)}. Please renew to continue.`,
+                  });
+                  setActivatedLicense(null);
+                  try {
+                    localStorage.removeItem(STORAGE_KEYS.license);
+                  } catch {
+                    // Ignore storage error
+                  }
+                }}
+              />
             ) : (
               <button
                 type="button"
