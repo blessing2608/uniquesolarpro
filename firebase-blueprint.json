@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "SolarPanel": {
+      "title": "SolarPanel",
+      "description": "Photovoltaic solar panel electrical and thermal datasheet specification synced to all users.",
+      "type": "object",
+      "properties": {
+        "manufacturer": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pmaxW": { "type": "number" },
+        "vocV": { "type": "number" },
+        "vmpV": { "type": "number" },
+        "iscA": { "type": "number" },
+        "impA": { "type": "number" },
+        "tempCoeffVocPct": { "type": "number" },
+        "tempCoeffVmpPct": { "type": "number" },
+        "tempCoeffPmaxPct": { "type": "number" },
+        "cellType": { "type": "string", "maxLength": 60 },
+        "isPublic": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "manufacturer",
+        "model",
+        "pmaxW",
+        "vocV",
+        "vmpV",
+        "iscA",
+        "impA",
+        "tempCoeffVocPct",
+        "tempCoeffVmpPct",
+        "tempCoeffPmaxPct",
+        "isPublic",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "Inverter": {
+      "title": "Inverter",
+      "description": "Solar inverter MPPT, DC voltage, and current specification synced to all users.",
+      "type": "object",
+      "properties": {
+        "manufacturer": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "acPowerKw": { "type": "number" },
+        "maxDcPowerW": { "type": "number" },
+        "maxDcVoltageV": { "type": "number" },
+        "startVoltageV": { "type": "number" },
+        "mpptMinV": { "type": "number" },
+        "mpptMaxV": { "type": "number" },
+        "nominalDcVoltageV": { "type": "number" },
+        "mpptCount": { "type": "number" },
+        "stringsPerMppt": { "type": "number" },
+        "stringsPerMpptList": {
+          "type": "array",
+          "description": "Optional per-MPPT string limits (e.g. [2, 1] for 2+1)."
+        },
+        "maxImpPerMpptA": { "type": "number" },
+        "maxImpPerMpptList": {
+          "type": "array",
+          "description": "Optional per-MPPT max operating current Imp limits (A)."
+        },
+        "maxIscPerMpptA": { "type": "number" },
+        "maxIscPerMpptList": {
+          "type": "array",
+          "description": "Optional per-MPPT max short-circuit current Isc limits (A)."
+        },
+        "phase": { "type": "string", "enum": ["1-Phase", "3-Phase", "On Grid"] },
+        "isPublic": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "manufacturer",
+        "model",
+        "acPowerKw",
+        "maxDcPowerW",
+        "maxDcVoltageV",
+        "startVoltageV",
+        "mpptMinV",
+        "mpptMaxV",
+        "nominalDcVoltageV",
+        "mpptCount",
+        "stringsPerMppt",
+        "maxImpPerMpptA",
+        "maxIscPerMpptA",
+        "phase",
+        "isPublic",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global application branding, custom uploaded logo, Viber contact numbers, and paid license gate settings.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "logoDataUrl": { "type": "string", "maxLength": 250000 },
+        "requireLicenseForUsers": { "type": "boolean" },
+        "telegramBotUsername": { "type": "string", "maxLength": 64 },
+        "viberContacts": {
+          "type": "array",
+          "description": "List of admin-configured Viber contact numbers for direct customer chat."
+        },
+        "customerAppUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Public customer URL (e.g. GitHub Pages URL) synced for Telegram Bot links."
+        },
+        "licensePublicKeyJwk": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "ECDSA P-256 public JWK JSON for client-side verification on static hosts like GitHub Pages."
+        },
+        "isPublic": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "logoDataUrl",
+        "requireLicenseForUsers",
+        "telegramBotUsername",
+        "isPublic",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "LicenseRecord": {
+      "title": "LicenseRecord",
+      "description": "Issued or revoked paid license record indexed by key ID.",
+      "type": "object",
+      "properties": {
+        "keyId": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "durationDays": { "type": "number" },
+        "maxDevices": { "type": "number" },
+        "keyHash": { "type": "string", "maxLength": 64 },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "keyId",
+        "planName",
+        "durationDays",
+        "expiresAtIso",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LicenseDeviceSlot": {
+      "title": "LicenseDeviceSlot",
+      "description": "Device slot binding (1..maxDevices) under a license for serverless device limit enforcement.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "deviceLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "boundAtIso": { "type": "string", "maxLength": 40 },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "deviceLabel", "boundAtIso", "lastSeenAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/solarPanels/{panelId}": {
+      "schema": { "$ref": "#/entities/SolarPanel" },
+      "description": "Shared solar panel specifications readable by users and writable only by admins."
+    },
+    "/inverters/{inverterId}": {
+      "schema": { "$ref": "#/entities/Inverter" },
+      "description": "Shared inverter specifications readable by users and writable only by admins."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Branding logo, public customer URL, ECDSA public verify key, and licensing toggle managed by admins."
+    },
+    "/licenses/{licenseId}": {
+      "schema": { "$ref": "#/entities/LicenseRecord" },
+      "description": "License key status ledger for revocation, hash, and device limit verification."
+    },
+    "/licenses/{licenseId}/slots/{slotNum}": {
+      "schema": { "$ref": "#/entities/LicenseDeviceSlot" },
+      "description": "Device slots (1..maxDevices) bound to an active license."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Delegated administrator records."
+    }
+  }
+}

@@ -1,0 +1,275 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'solartechse3@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidSolarPanel(data) {
+      return data.keys().hasAll([
+        'manufacturer', 'model', 'pmaxW', 'vocV', 'vmpV', 'iscA', 'impA',
+        'tempCoeffVocPct', 'tempCoeffVmpPct', 'tempCoeffPmaxPct', 'isPublic', 'updatedBy', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'manufacturer', 'model', 'pmaxW', 'vocV', 'vmpV', 'iscA', 'impA',
+        'tempCoeffVocPct', 'tempCoeffVmpPct', 'tempCoeffPmaxPct', 'cellType',
+        'isPublic', 'updatedBy', 'updatedAt'
+      ])
+      && data.manufacturer is string && data.manufacturer.size() >= 1 && data.manufacturer.size() <= 80
+      && data.model is string && data.model.size() >= 1 && data.model.size() <= 120
+      && data.pmaxW is number && data.pmaxW > 0 && data.pmaxW <= 5000
+      && data.vocV is number && data.vocV > 0 && data.vocV <= 500
+      && data.vmpV is number && data.vmpV > 0 && data.vmpV <= 500
+      && data.iscA is number && data.iscA > 0 && data.iscA <= 100
+      && data.impA is number && data.impA > 0 && data.impA <= 100
+      && data.tempCoeffVocPct is number && data.tempCoeffVocPct >= -5 && data.tempCoeffVocPct <= 1
+      && data.tempCoeffVmpPct is number && data.tempCoeffVmpPct >= -5 && data.tempCoeffVmpPct <= 1
+      && data.tempCoeffPmaxPct is number && data.tempCoeffPmaxPct >= -5 && data.tempCoeffPmaxPct <= 1
+      && (!('cellType' in data) || (data.cellType is string && data.cellType.size() <= 60))
+      && data.isPublic is bool
+      && data.updatedBy is string && data.updatedBy == request.auth.uid
+      && data.updatedAt == request.time;
+    }
+
+    function isValidInverter(data) {
+      return data.keys().hasAll([
+        'manufacturer', 'model', 'acPowerKw', 'maxDcPowerW', 'maxDcVoltageV',
+        'startVoltageV', 'mpptMinV', 'mpptMaxV', 'nominalDcVoltageV',
+        'mpptCount', 'stringsPerMppt', 'maxImpPerMpptA', 'maxIscPerMpptA',
+        'phase', 'isPublic', 'updatedBy', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'manufacturer', 'model', 'acPowerKw', 'maxDcPowerW', 'maxDcVoltageV',
+        'startVoltageV', 'mpptMinV', 'mpptMaxV', 'nominalDcVoltageV',
+        'mpptCount', 'stringsPerMppt', 'stringsPerMpptList',
+        'maxImpPerMpptA', 'maxImpPerMpptList',
+        'maxIscPerMpptA', 'maxIscPerMpptList',
+        'phase', 'isPublic', 'updatedBy', 'updatedAt'
+      ])
+      && data.manufacturer is string && data.manufacturer.size() >= 1 && data.manufacturer.size() <= 80
+      && data.model is string && data.model.size() >= 1 && data.model.size() <= 120
+      && data.acPowerKw is number && data.acPowerKw > 0 && data.acPowerKw <= 10000
+      && data.maxDcPowerW is number && data.maxDcPowerW > 0 && data.maxDcPowerW <= 20000000
+      && data.maxDcVoltageV is number && data.maxDcVoltageV > 0 && data.maxDcVoltageV <= 2500
+      && data.startVoltageV is number && data.startVoltageV >= 0 && data.startVoltageV <= 2000
+      && data.mpptMinV is number && data.mpptMinV >= 0 && data.mpptMinV <= 2000
+      && data.mpptMaxV is number && data.mpptMaxV >= data.mpptMinV && data.mpptMaxV <= 2500
+      && data.nominalDcVoltageV is number && data.nominalDcVoltageV > 0 && data.nominalDcVoltageV <= 2500
+      && data.mpptCount is number && data.mpptCount >= 1 && data.mpptCount <= 64
+      && data.stringsPerMppt is number && data.stringsPerMppt >= 1 && data.stringsPerMppt <= 32
+      && (!('stringsPerMpptList' in data) || (
+        data.stringsPerMpptList is list
+        && data.stringsPerMpptList.size() <= 64
+        && (data.stringsPerMpptList.size() == 0 || (
+          data.stringsPerMpptList[0] is number
+          && data.stringsPerMpptList[0] >= 1
+          && data.stringsPerMpptList[0] <= 32
+        ))
+      ))
+      && data.maxImpPerMpptA is number && data.maxImpPerMpptA > 0 && data.maxImpPerMpptA <= 500
+      && (!('maxImpPerMpptList' in data) || (
+        data.maxImpPerMpptList is list
+        && data.maxImpPerMpptList.size() <= 64
+        && (data.maxImpPerMpptList.size() == 0 || (
+          data.maxImpPerMpptList[0] is number
+          && data.maxImpPerMpptList[0] > 0
+          && data.maxImpPerMpptList[0] <= 500
+        ))
+      ))
+      && data.maxIscPerMpptA is number && data.maxIscPerMpptA > 0 && data.maxIscPerMpptA <= 600
+      && (!('maxIscPerMpptList' in data) || (
+        data.maxIscPerMpptList is list
+        && data.maxIscPerMpptList.size() <= 64
+        && (data.maxIscPerMpptList.size() == 0 || (
+          data.maxIscPerMpptList[0] is number
+          && data.maxIscPerMpptList[0] > 0
+          && data.maxIscPerMpptList[0] <= 600
+        ))
+      ))
+      && data.phase in ['1-Phase', '3-Phase', 'On Grid']
+      && data.isPublic is bool
+      && data.updatedBy is string && data.updatedBy == request.auth.uid
+      && data.updatedAt == request.time;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+        'brandName', 'logoDataUrl', 'requireLicenseForUsers',
+        'telegramBotUsername', 'isPublic', 'updatedBy', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'brandName', 'logoDataUrl', 'requireLicenseForUsers',
+        'telegramBotUsername', 'viberContacts', 'customerAppUrl', 'licensePublicKeyJwk',
+        'isPublic', 'updatedBy', 'updatedAt'
+      ])
+      && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
+      && data.logoDataUrl is string && data.logoDataUrl.size() <= 250000
+      && data.requireLicenseForUsers is bool
+      && data.telegramBotUsername is string && data.telegramBotUsername.size() <= 64
+      && (!('viberContacts' in data) || (
+        data.viberContacts is list
+        && data.viberContacts.size() <= 50
+        && (data.viberContacts.size() == 0 || (
+          data.viberContacts[0] is map
+          && data.viberContacts[0].keys().hasAll(['label', 'phone'])
+          && data.viberContacts[0].keys().hasOnly(['label', 'phone'])
+          && data.viberContacts[0].label is string
+          && data.viberContacts[0].label.size() <= 40
+          && data.viberContacts[0].phone is string
+          && data.viberContacts[0].phone.size() >= 3
+          && data.viberContacts[0].phone.size() <= 32
+        ))
+      ))
+      && (!('customerAppUrl' in data) || (data.customerAppUrl is string && data.customerAppUrl.size() <= 300))
+      && (!('licensePublicKeyJwk' in data) || (data.licensePublicKeyJwk is string && data.licensePublicKeyJwk.size() <= 300))
+      && data.isPublic is bool
+      && data.updatedBy is string && data.updatedBy == request.auth.uid
+      && data.updatedAt == request.time;
+    }
+
+    function isValidLicense(data) {
+      return data.keys().hasAll([
+        'keyId', 'planName', 'durationDays', 'expiresAtIso',
+        'status', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'keyId', 'planName', 'durationDays', 'maxDevices', 'keyHash', 'expiresAtIso',
+        'status', 'note', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keyId is string && data.keyId.size() >= 4 && data.keyId.size() <= 64
+      && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 60
+      && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 36500
+      && (!('maxDevices' in data) || (data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 50))
+      && (!('keyHash' in data) || (data.keyHash is string && data.keyHash.size() <= 64))
+      && data.expiresAtIso is string && data.expiresAtIso.size() <= 40
+      && data.status in ['active', 'revoked']
+      && (!('note' in data) || (data.note is string && data.note.size() <= 160))
+      && data.createdBy is string && data.createdBy == request.auth.uid
+      && data.updatedAt == request.time;
+    }
+
+    function isValidSlotNum(slotNum) {
+      return slotNum is string && slotNum.matches('^[1-9][0-9]?$');
+    }
+
+    function isValidDeviceSlot(data) {
+      return data.keys().hasAll(['deviceId', 'deviceLabel', 'boundAtIso', 'lastSeenAt'])
+      && data.keys().hasOnly(['deviceId', 'deviceLabel', 'boundAtIso', 'lastSeenAt'])
+      && data.deviceId is string && data.deviceId.size() >= 4 && data.deviceId.size() <= 80 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80
+      && data.boundAtIso is string && data.boundAtIso.size() >= 10 && data.boundAtIso.size() <= 40
+      && data.lastSeenAt == request.time;
+    }
+
+    function parentLicenseActiveAndSlotAllowed(licenseId, slotNum) {
+      let lic = get(/databases/$(database)/documents/licenses/$(licenseId)).data;
+      let limitCount = ('maxDevices' in lic && lic.maxDevices is number) ? lic.maxDevices : 1;
+      return lic.status == 'active' && int(slotNum) >= 1 && int(slotNum) <= limitCount;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+      && data.keys().hasOnly(['email', 'createdAt'])
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.createdAt == request.time;
+    }
+
+    // Connection validation document
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Shared Solar Panel catalog
+    match /solarPanels/{panelId} {
+      allow get: if isValidId(panelId) && (resource == null || resource.data.isPublic == true || isAdmin());
+      allow list: if resource.data.isPublic == true || isAdmin();
+      allow create: if isAdmin() && isValidId(panelId) && isValidSolarPanel(incoming());
+      allow update: if isAdmin() && isValidId(panelId) && isValidSolarPanel(incoming());
+      allow delete: if isAdmin() && isValidId(panelId);
+    }
+
+    // Shared Inverter catalog
+    match /inverters/{inverterId} {
+      allow get: if isValidId(inverterId) && (resource == null || resource.data.isPublic == true || isAdmin());
+      allow list: if resource.data.isPublic == true || isAdmin();
+      allow create: if isAdmin() && isValidId(inverterId) && isValidInverter(incoming());
+      allow update: if isAdmin() && isValidId(inverterId) && isValidInverter(incoming());
+      allow delete: if isAdmin() && isValidId(inverterId);
+    }
+
+    // Global Branding & Logo Settings
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'branding' && (resource == null || resource.data.isPublic == true || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming());
+      allow update: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // License status ledger (lookup by exact keyId allowed for verification; listing restricted to Admin)
+    match /licenses/{licenseId} {
+      allow get: if isValidId(licenseId) && (isAdmin() || resource == null || resource.data.status in ['active', 'revoked']);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(licenseId) && isValidLicense(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(licenseId) && isValidLicense(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'maxDevices', 'keyHash', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(licenseId);
+
+      // Bounded device slots (1..maxDevices) enforced by Master Gate
+      match /slots/{slotNum} {
+        allow get: if isValidId(licenseId) && isValidSlotNum(slotNum) && (isAdmin() || exists(/databases/$(database)/documents/licenses/$(licenseId)));
+        allow list: if isAdmin();
+        allow create: if isValidId(licenseId) && isValidSlotNum(slotNum) && isValidDeviceSlot(incoming())
+          && (isAdmin() || parentLicenseActiveAndSlotAllowed(licenseId, slotNum));
+        allow update: if isValidId(licenseId) && isValidSlotNum(slotNum) && isValidDeviceSlot(incoming())
+          && (isAdmin() || (
+            parentLicenseActiveAndSlotAllowed(licenseId, slotNum)
+            && incoming().deviceId == existing().deviceId
+            && incoming().boundAtIso == existing().boundAtIso
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deviceLabel', 'lastSeenAt'])
+          ));
+        allow delete: if isAdmin() && isValidId(licenseId) && isValidSlotNum(slotNum);
+      }
+    }
+
+    // Delegated admins
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming());
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

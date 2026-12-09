@@ -1,0 +1,6 @@
+{
+  "name": "Unique Solar Design",
+  "description": "Solar PV string sizing calculator with climate temperature derating, MPPT channel matching, and CSV equipment database management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

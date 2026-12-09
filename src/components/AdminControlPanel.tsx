@@ -1,0 +1,1144 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Bot,
+  Check,
+  CloudUpload,
+  Copy,
+  ExternalLink,
+  ImagePlus,
+  KeyRound,
+  Laptop,
+  Link as LinkIcon,
+  LogIn,
+  LogOut,
+  PhoneCall,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  ShieldOff,
+  Trash2,
+} from 'lucide-react';
+import { User } from 'firebase/auth';
+import { auth } from '../firebase';
+import {
+  ADMIN_EMAIL,
+  batchSyncLicensesCloud,
+  clearDeviceSlotsCloud,
+  revokeLicenseRecordCloud,
+  saveLicenseRecordCloud,
+  saveSiteBrandingCloud,
+  seedDefaultsToCloud,
+  syncSiteBrandingMetaCloud,
+} from '../services/cloudSync';
+import { isStaticHostedFrontend, resolveApiUrl } from '../services/licenseVerifier';
+import {
+  Language,
+  LicenseRecord,
+  SiteBranding,
+  ViberContact,
+} from '../types/solar';
+import { compressLogoFile } from '../utils/logoUpload';
+import { buildViberChatUrl } from '../utils/viber';
+
+interface AdminControlPanelProps {
+  lang: Language;
+  user: User | null;
+  isAdmin: boolean;
+  branding: SiteBranding;
+  cloudConnected: boolean;
+  panelsCount: number;
+  invertersCount: number;
+  cloudLicenses: LicenseRecord[];
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onToast: (msg: string) => void;
+}
+
+interface BoundDeviceInfo {
+  deviceId: string;
+  deviceLabel: string;
+  boundAtIso: string;
+  lastSeenIso: string;
+}
+
+interface BotStatusResponse {
+  telegramBotConfigured: boolean;
+  telegramAdminConfigured: boolean;
+  licenseSecretConfigured: boolean;
+  webhookUrl: string;
+  customerAppUrl: string;
+  licensePublicKeyJwk?: string;
+  recentKeys: Array<{
+    keyCode: string;
+    keyId: string;
+    keyHash?: string;
+    proof?: string;
+    planName: string;
+    durationDays: number;
+    maxDevices: number;
+    expiresAtIso: string;
+    status: 'active' | 'revoked';
+    note: string;
+    source: string;
+    boundDevices: BoundDeviceInfo[];
+  }>;
+}
+
+export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
+  lang,
+  user,
+  isAdmin,
+  branding,
+  cloudConnected,
+  panelsCount,
+  invertersCount,
+  cloudLicenses,
+  onSignIn,
+  onSignOut,
+  onToast,
+}) => {
+  const [brandName, setBrandName] = useState(branding.brandName);
+  const [logoDataUrl, setLogoDataUrl] = useState(branding.logoDataUrl);
+  const [requireLicense, setRequireLicense] = useState(branding.requireLicenseForUsers);
+  const [botUsername, setBotUsername] = useState(branding.telegramBotUsername);
+  const [viberContacts, setViberContacts] = useState<ViberContact[]>(branding.viberContacts || []);
+  const [savingBrand, setSavingBrand] = useState(false);
+
+  const [botStatus, setBotStatus] = useState<BotStatusResponse | null>(null);
+  const [customerUrlInput, setCustomerUrlInput] = useState(branding.customerAppUrl || '');
+  const [savingUrl, setSavingUrl] = useState(false);
+
+  const [genDays, setGenDays] = useState(30);
+  const [genDevices, setGenDevices] = useState(1);
+  const [genNote, setGenNote] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [latestKey, setLatestKey] = useState<string | null>(null);
+  const [latestProof, setLatestProof] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [seeding, setSeeding] = useState(false);
+
+  useEffect(() => {
+    setBrandName(branding.brandName);
+    setLogoDataUrl(branding.logoDataUrl);
+    setRequireLicense(branding.requireLicenseForUsers);
+    setBotUsername(branding.telegramBotUsername);
+    setViberContacts(branding.viberContacts || []);
+    if (branding.customerAppUrl) {
+      setCustomerUrlInput((prev) => prev || branding.customerAppUrl || '');
+    }
+  }, [branding]);
+
+  const syncServerStateToCloud = async (data: BotStatusResponse) => {
+    if (!auth.currentUser) return;
+    try {
+      const missingOrOutdated = data.recentKeys.filter((sk) => {
+        const existing = cloudLicenses.find((cl) => cl.keyId === sk.keyId);
+        return !existing || !existing.keyHash || existing.status !== sk.status;
+      });
+      if (missingOrOutdated.length > 0) {
+        await batchSyncLicensesCloud(
+          missingOrOutdated.map((k) => ({
+            keyId: k.keyId,
+            keyHash: k.keyHash,
+            planName: k.planName,
+            durationDays: k.durationDays,
+            maxDevices: k.maxDevices,
+            expiresAtIso: k.expiresAtIso,
+            status: k.status,
+            note: k.note,
+          })),
+          auth.currentUser.uid
+        );
+      }
+
+      if (data.licensePublicKeyJwk || data.customerAppUrl) {
+        await syncSiteBrandingMetaCloud(
+          {
+            customerAppUrl: data.customerAppUrl || undefined,
+            licensePublicKeyJwk: data.licensePublicKeyJwk || undefined,
+          },
+          auth.currentUser.uid
+        );
+      }
+    } catch {
+      // Non-blocking sync
+    }
+  };
+
+  const loadBotStatus = async () => {
+    if (!isAdmin || !auth.currentUser) return;
+    if (isStaticHostedFrontend() && !import.meta.env.VITE_API_BASE_URL) return;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(resolveApiUrl('/api/admin/bot-status'), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as BotStatusResponse;
+        setBotStatus(data);
+        setCustomerUrlInput(
+          (prev) => prev || data.customerAppUrl || branding.customerAppUrl || window.location.origin
+        );
+        void syncServerStateToCloud(data);
+      }
+    } catch {
+      // Ignore transient load error
+    }
+  };
+
+  useEffect(() => {
+    if (isAdmin) {
+      void loadBotStatus();
+    }
+  }, [isAdmin, user?.uid]);
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressLogoFile(file);
+      setLogoDataUrl(compressed);
+      onToast(
+        lang === 'my'
+          ? 'Logo ပုံကို ပြင်ဆင်ပြီးပါပြီ။ Save Branding နှိပ်၍ Cloud သို့တင်ပါ။'
+          : 'Logo ready. Click Save Branding to sync to all users.'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Logo upload failed.');
+    }
+    e.target.value = '';
+  };
+
+  const handleAddViberContact = () => {
+    if (viberContacts.length >= 50) return;
+    setViberContacts((prev) => [...prev, { label: '', phone: '' }]);
+  };
+
+  const handleUpdateViberContact = (
+    index: number,
+    field: keyof ViberContact,
+    value: string
+  ) => {
+    setViberContacts((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const handleRemoveViberContact = (index: number) => {
+    setViberContacts((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!auth.currentUser) return;
+    setSavingBrand(true);
+    try {
+      const cleanedViber = viberContacts
+        .map((c) => ({
+          label: c.label.trim().slice(0, 40),
+          phone: c.phone.trim().slice(0, 32),
+        }))
+        .filter((c) => c.phone.length >= 3);
+
+      await saveSiteBrandingCloud(
+        {
+          brandName: brandName.trim() || 'Unique Solar Design',
+          logoDataUrl,
+          requireLicenseForUsers: requireLicense,
+          telegramBotUsername: botUsername.trim(),
+          viberContacts: cleanedViber,
+          customerAppUrl: customerUrlInput.trim() || branding.customerAppUrl || '',
+          licensePublicKeyJwk:
+            botStatus?.licensePublicKeyJwk || branding.licensePublicKeyJwk || '',
+        },
+        auth.currentUser.uid
+      );
+      setViberContacts(cleanedViber);
+      onToast(
+        lang === 'my'
+          ? 'Logo, Viber နံပါတ်များ နှင့် Paid Gate ဆက်တင်ကို Cloud သို့ Sync လုပ်ပြီးပါပြီ။'
+          : 'Branding, Viber contacts, and Paid Gate synced to all users.'
+      );
+    } finally {
+      setSavingBrand(false);
+    }
+  };
+
+  const handleSaveCustomerUrl = async () => {
+    if (!auth.currentUser) return;
+    const cleanTarget = customerUrlInput.trim().replace(/\/+$/, '');
+    setSavingUrl(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(resolveApiUrl('/api/admin/set-public-url'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ publicAppUrl: cleanTarget }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        await syncSiteBrandingMetaCloud(
+          {
+            customerAppUrl: data.publicAppUrl || cleanTarget,
+            licensePublicKeyJwk:
+              botStatus?.licensePublicKeyJwk || branding.licensePublicKeyJwk || undefined,
+          },
+          auth.currentUser.uid
+        );
+        await loadBotStatus();
+        onToast(
+          lang === 'my'
+            ? 'Telegram Bot တွင် ထည့်ပေးမည့် GitHub / Customer Link သိမ်းဆည်းပြီးပါပြီ။'
+            : 'Saved GitHub / Customer link for Telegram Bot replies.'
+        );
+      } else {
+        onToast(data.error || 'Failed to save customer URL.');
+      }
+    } finally {
+      setSavingUrl(false);
+    }
+  };
+
+  const handleSeedCloud = async () => {
+    if (!auth.currentUser) return;
+    setSeeding(true);
+    try {
+      await seedDefaultsToCloud(auth.currentUser.uid);
+      onToast(
+        lang === 'my'
+          ? 'Sample Solar & Inverter Database ကို Cloud Firestore သို့ တင်ပြီးပါပြီ။'
+          : 'Seeded default panels and inverters to Cloud Firestore.'
+      );
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleGenerateKey = async (days: number, devices: number, noteText: string) => {
+    if (!auth.currentUser) return;
+    setGenerating(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(resolveApiUrl('/api/admin/generate-key'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          durationDays: days,
+          maxDevices: devices,
+          note: noteText,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onToast(data.error || 'Failed to generate key.');
+        return;
+      }
+      setLatestKey(data.keyCode);
+      setLatestProof(data.proof || null);
+      setGenNote('');
+      await saveLicenseRecordCloud(
+        {
+          keyId: data.keyId,
+          keyHash: data.keyHash,
+          planName: data.planName,
+          durationDays: data.durationDays,
+          maxDevices: data.maxDevices,
+          expiresAtIso: data.expiresAtIso,
+          status: 'active',
+          note: noteText,
+        },
+        auth.currentUser.uid
+      );
+      await loadBotStatus();
+      onToast(
+        lang === 'my'
+          ? `License Key (${devices} Device) ထုတ်ပေးပြီးပါပြီ။`
+          : `Generated license key (${devices} device limit).`
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleResetDevices = async (keyId: string) => {
+    if (!auth.currentUser) return;
+    const token = await auth.currentUser.getIdToken();
+    try {
+      await fetch(resolveApiUrl('/api/admin/reset-devices'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ keyId }),
+      });
+    } catch {
+      // Continue clearing Firestore slots
+    }
+    try {
+      await clearDeviceSlotsCloud(keyId);
+    } catch {
+      // Ignore if no cloud slots exist
+    }
+    await loadBotStatus();
+    onToast(
+      lang === 'my'
+        ? `Key ${keyId} အတွက် Device Lock ကို Reset လုပ်ပြီးပါပြီ။`
+        : `Cleared bound devices for ${keyId}.`
+    );
+  };
+
+  const handleRevoke = async (keyId: string) => {
+    if (!auth.currentUser) return;
+    const token = await auth.currentUser.getIdToken();
+    try {
+      await fetch(resolveApiUrl('/api/admin/revoke-key'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ keyId }),
+      });
+    } catch {
+      // Continue revoking in Firestore
+    }
+    try {
+      await revokeLicenseRecordCloud(keyId);
+    } catch {
+      // Key might be Telegram-generated without Firestore ledger doc
+    }
+    await loadBotStatus();
+    onToast(`Revoked license ${keyId}`);
+  };
+
+  const handleRegisterWebhook = async () => {
+    if (!auth.currentUser) return;
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch(resolveApiUrl('/api/admin/telegram/register-webhook'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (res.ok) {
+      onToast(`Webhook registered: ${data.webhookUrl}`);
+    } else {
+      onToast(data.error || 'Webhook registration failed.');
+    }
+  };
+
+  const copyText = async (text: string, id: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  if (!user) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
+        <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+          <Shield className="w-6 h-6" />
+        </div>
+        <h1 className="text-xl font-bold text-slate-900">
+          {lang === 'my' ? 'Admin Cloud & License စီမံခန့်ခွဲမှု' : 'Administrator Cloud Console'}
+        </h1>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          {lang === 'my'
+            ? `Solar Database CSV တင်ရန်၊ Website Logo ပြောင်းရန် နှင့် Telegram License Key Bot စီမံရန် Admin Google Account (${ADMIN_EMAIL}) ဖြင့် ဝင်ရောက်ပါ။`
+            : `Sign in with the administrator Google account (${ADMIN_EMAIL}) to publish CSV updates to all users, upload a custom logo, and manage Telegram license keys.`}
+        </p>
+        <button
+          type="button"
+          onClick={onSignIn}
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800"
+        >
+          <LogIn className="w-4 h-4" />
+          {lang === 'my' ? 'Admin Google ဖြင့် ဝင်မည်' : 'Sign In with Google'}
+        </button>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
+        <h2 className="text-lg font-bold text-slate-900">
+          {lang === 'my' ? 'Admin အကောင့် မဟုတ်ပါ' : 'Signed In as Standard User'}
+        </h2>
+        <p className="text-sm text-slate-600">
+          Signed in as <strong className="font-mono">{user.email}</strong>. Only{' '}
+          <strong className="font-mono">{ADMIN_EMAIL}</strong> can edit the shared cloud
+          database, branding logo, and licenses.
+        </p>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium border border-slate-300 rounded-md hover:bg-slate-50"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Sign Out
+        </button>
+      </div>
+    );
+  }
+
+  // Merge server recentKeys (which include boundDevices + keyCode) with Firestore ledger
+  const serverKeysById = new Map(
+    (botStatus?.recentKeys || []).map((k) => [k.keyId, k])
+  );
+  const mergedKeys = (() => {
+    const seen = new Set<string>();
+    const combined: Array<{
+      keyId: string;
+      keyCode?: string;
+      planName: string;
+      maxDevices: number;
+      expiresAtIso: string;
+      status: 'active' | 'revoked';
+      note: string;
+      boundDevices: BoundDeviceInfo[];
+    }> = [];
+
+    for (const sk of botStatus?.recentKeys || []) {
+      seen.add(sk.keyId);
+      combined.push(sk);
+    }
+    for (const fl of cloudLicenses) {
+      if (!seen.has(fl.keyId)) {
+        const srv = serverKeysById.get(fl.keyId);
+        combined.push({
+          keyId: fl.keyId,
+          keyCode: srv?.keyCode,
+          planName: fl.planName,
+          maxDevices: fl.maxDevices || srv?.maxDevices || 1,
+          expiresAtIso: fl.expiresAtIso,
+          status: fl.status,
+          note: fl.note,
+          boundDevices: srv?.boundDevices || [],
+        });
+      }
+    }
+    return combined;
+  })();
+
+  const activeCustomerUrl = (
+    botStatus?.customerAppUrl ||
+    branding.customerAppUrl ||
+    customerUrlInput ||
+    window.location.origin
+  ).replace(/\/+$/, '');
+
+  return (
+    <div className="space-y-6">
+      {/* Admin Header & Firebase Cloud Status */}
+      <section className="bg-slate-950 text-white rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-amber-400">
+            Firebase Spark Free Cloud · Real-Time Sync Active
+          </p>
+          <h1 className="text-xl font-bold tracking-tight">
+            Admin Cloud Control, Logo & Telegram License Bot
+          </h1>
+          <p className="text-xs text-slate-300">
+            Admin: <span className="font-mono">{user.email}</span> · Cloud Status:{' '}
+            <span>{cloudConnected ? 'Connected' : 'Connecting'}</span> · Synced:{' '}
+            <span className="font-mono">{panelsCount}</span> panels /{' '}
+            <span className="font-mono">{invertersCount}</span> inverters
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleSeedCloud}
+            disabled={seeding}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-amber-500 text-slate-950 rounded-md hover:bg-amber-400 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <CloudUpload className="w-4 h-4" />
+            {seeding
+              ? 'Uploading...'
+              : lang === 'my'
+                ? 'Default Catalog ကို Cloud တင်မည်'
+                : 'Push Default Catalog to Cloud'}
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-700 text-slate-200 rounded-md hover:bg-slate-900 whitespace-nowrap shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign Out
+          </button>
+        </div>
+      </section>
+
+      {/* GitHub Pages & Customer Access Link Banner */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <LinkIcon className="w-4 h-4 text-amber-600 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900">
+              {lang === 'my'
+                ? 'GitHub Pages Link ချိတ်ဆက်ရန် (VPN မလိုဘဲ Telegram Bot မှ ထုတ်ပေးမည့် Link)'
+                : 'GitHub Pages & Customer Link (Auto-included in Telegram Bot Key Messages)'}
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => copyText(activeCustomerUrl, 'customer-url')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              {copiedId === 'customer-url' ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              {lang === 'my' ? 'Link ကူးယူရန်' : 'Copy Customer Link'}
+            </button>
+            <a
+              href={activeCustomerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Open
+            </a>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="url"
+            value={customerUrlInput}
+            onChange={(e) => setCustomerUrlInput(e.target.value)}
+            placeholder="https://username.github.io/unique-solar-design"
+            className="flex-1 h-9 px-3 text-xs font-mono border border-slate-300 rounded-md bg-slate-50 focus:bg-white focus:outline-none focus:border-amber-600"
+          />
+          <button
+            type="button"
+            disabled={savingUrl}
+            onClick={handleSaveCustomerUrl}
+            className="px-4 h-9 text-xs font-semibold bg-amber-600 text-white rounded-md hover:bg-amber-700 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            {savingUrl
+              ? 'Saving...'
+              : lang === 'my'
+                ? 'Telegram Bot Link သိမ်းမည်'
+                : 'Save Link for Bot'}
+          </button>
+        </div>
+
+        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+          <div className="font-semibold text-slate-900">
+            {lang === 'my'
+              ? 'VPN မလိုဘဲ GitHub Link ဖြင့် ချိတ်ဆက်နည်း (၃ ဆင့်):'
+              : 'Connect GitHub Pages (VPN-Free Customer Access in 3 Steps):'}
+          </div>
+          <ol className="list-decimal list-inside space-y-1 text-[11px] sm:text-xs text-slate-600">
+            <li>
+              {lang === 'my'
+                ? 'AI Studio ညာဘက်အပေါ်ရှိ GitHub Icon မှတစ်ဆင့် GitHub Repository ထဲသို့ Push လုပ်ပါ (GitHub Pages Workflow ဖိုင်ကို အလိုအလျောက် ထည့်ပေးပြီးသားဖြစ်ပါသည်)။'
+                : 'Push this project to GitHub using the AI Studio GitHub button (automated GitHub Pages workflow is already included).'}
+            </li>
+            <li>
+              {lang === 'my'
+                ? 'GitHub Repo -> Settings -> Pages -> Source တွင် "GitHub Actions" ကိုရွေးပါ။ ပြီးလျှင် ရလာသော https://username.github.io/repo-name Link ကို အပေါ်တွင်ထည့်ပြီး Save နှိပ်ပါ (သို့မဟုတ် Telegram Bot တွင် /seturl https://... ပို့ပါ)။'
+                : 'In GitHub Repo -> Settings -> Pages -> Source, choose "GitHub Actions". Paste your https://username.github.io/repo-name URL above and Save (or send /seturl in Telegram).'}
+            </li>
+            <li>
+              {lang === 'my'
+                ? 'Telegram Bot မှ /gen30 ထုတ်တိုင်း GitHub Link + 1-Click Activation Link တန်းပို့ပေးပါမည်။ Customer များ VPN ခံစရာမလိုဘဲ တန်းဝင်သုံးနိုင်ပါပြီ။'
+                : 'Every key generated by the Telegram Bot will automatically send your GitHub link + signed 1-Click activation link so customers open without VPN.'}
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Logo Upload, Branding & Paid License Gate */}
+        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              {lang === 'my'
+                ? 'Logo Upload နှင့် Paid Gate ဆက်တင်'
+                : 'Logo Upload & Paid Access Settings'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'my'
+                ? 'Admin မှ တင်လိုက်သော Logo နှင့် ဆက်တင်များသည် User အားလုံးထံ ချက်ချင်းပြောင်းလဲသွားပါမည်။'
+                : 'Uploaded logo and licensing controls sync immediately to every user.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveBranding} className="space-y-4">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                {logoDataUrl ? (
+                  <img
+                    src={logoDataUrl}
+                    alt="Uploaded Brand Logo"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain p-1"
+                  />
+                ) : (
+                  <span className="text-[11px] text-slate-400 text-center px-1">
+                    Default Solar Icon
+                  </span>
+                )}
+              </div>
+              <div className="space-y-2 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 cursor-pointer">
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    {lang === 'my' ? 'Logo ပုံတင်ရန်' : 'Upload Logo'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      onChange={handleLogoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {logoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLogoDataUrl('')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-red-700 border border-red-200 rounded-md hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  PNG, JPG, WebP, or SVG (auto-compressed for instant cloud sync)
+                </p>
+              </div>
+            </div>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-medium text-slate-700">Brand / Website Name</span>
+              <input
+                type="text"
+                maxLength={80}
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                className="w-full h-9 px-3 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+              />
+            </label>
+
+            {/* Multiple Viber Contact Numbers */}
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <PhoneCall className="w-3.5 h-3.5 text-[#7360f2]" />
+                  <span>
+                    {lang === 'my'
+                      ? 'Viber ဆက်သွယ်ရန် နံပါတ်များ (နှစ်ခု/သုံးခု ကြိုက်သလောက်ထည့်နိုင်)'
+                      : 'Viber Contact Numbers (Add Multiple)'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddViberContact}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#7360f2] text-white rounded hover:bg-[#5f4ce0] shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  {lang === 'my' ? 'နံပါတ်ထပ်ထည့်' : 'Add Viber'}
+                </button>
+              </div>
+
+              {viberContacts.length === 0 ? (
+                <p className="text-[11px] text-slate-500">
+                  {lang === 'my'
+                    ? 'Viber နံပါတ် မထည့်ရသေးပါ။ "+ နံပါတ်ထပ်ထည့်" ကိုနှိပ်ပြီး Customer များ နှိပ်တာနဲ့ တန်းရောက်မည့် Viber ဖုန်းနံပါတ်များ ထည့်နိုင်ပါသည်။'
+                    : 'No Viber numbers added yet. Click "+ Add Viber" to display direct Viber chat buttons on the user gate.'}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {viberContacts.map((item, idx) => (
+                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        placeholder={lang === 'my' ? 'အမည် (ဥပမာ Sales 1)' : 'Label (e.g. Sales 1)'}
+                        value={item.label}
+                        onChange={(e) => handleUpdateViberContact(idx, 'label', e.target.value)}
+                        className="w-full sm:w-32 h-8 px-2.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:border-[#7360f2]"
+                      />
+                      <input
+                        type="text"
+                        maxLength={32}
+                        placeholder="0979... / +95979..."
+                        value={item.phone}
+                        onChange={(e) => handleUpdateViberContact(idx, 'phone', e.target.value)}
+                        className="flex-1 min-w-[140px] h-8 px-2.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:border-[#7360f2]"
+                      />
+                      {item.phone.trim().length >= 3 && (
+                        <a
+                          href={buildViberChatUrl(item.phone)}
+                          title="Test Viber Link"
+                          className="h-8 px-2 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-[#7360f2] hover:bg-slate-100 shrink-0"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveViberContact(idx)}
+                        title="Remove"
+                        className="h-8 px-2 inline-flex items-center justify-center border border-red-200 rounded-md bg-white text-red-600 hover:bg-red-50 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-slate-500">
+                    {lang === 'my'
+                      ? '09... ဖြင့်ထည့်လျှင်လည်း Viber ဖွင့်သည့်အခါ +959... အဖြစ် အလိုအလျောက် ပြောင်းဖွင့်ပေးပါမည်။'
+                      : 'Local 09... numbers automatically convert to +959... for direct Viber app launch.'}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-medium text-slate-700">
+                Telegram Bot Username (optional, shown on paid gate)
+              </span>
+              <input
+                type="text"
+                maxLength={64}
+                placeholder="@UniqueSolarLicenseBot"
+                value={botUsername}
+                onChange={(e) => setBotUsername(e.target.value)}
+                className="w-full h-9 px-3 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+              />
+            </label>
+
+            <label
+              className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer ${
+                requireLicense
+                  ? 'border-emerald-300 bg-emerald-50/60'
+                  : 'border-amber-300 bg-amber-50/70'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={requireLicense}
+                onChange={(e) => setRequireLicense(e.target.checked)}
+                className="mt-0.5"
+              />
+              <div className="text-xs">
+                <div className="font-semibold text-slate-900">
+                  {lang === 'my'
+                    ? 'Paid User ဖြစ်မှသာ ဝင်သုံးခွင့်ပြုမည် (Paid License Gate)'
+                    : 'Require Paid License Key for Users'}
+                </div>
+                <div className="text-slate-600 mt-0.5">
+                  {lang === 'my'
+                    ? 'ဖွင့်ထားပါက Paid License Key ထည့်ပြီးမှသာ System ထဲ ဝင်သုံးနိုင်မည်ဖြစ်ပြီး ရှေ့ဆုံးစာမျက်နှာတွင် Viber နံပါတ်များ ပေါ်နေပါမည်။'
+                    : 'Enforces valid license expiration and per-key device limits for all non-admin visitors, showing Viber contacts on the front gate.'}
+                </div>
+              </div>
+            </label>
+
+            <button
+              type="submit"
+              disabled={savingBrand}
+              className="w-full h-10 text-xs font-semibold bg-amber-600 text-white rounded-md hover:bg-amber-700 disabled:opacity-50 transition-colors"
+            >
+              {savingBrand
+                ? 'Saving to Cloud...'
+                : lang === 'my'
+                  ? 'Branding, Viber နှင့် Paid Gate ကို Cloud သို့ သိမ်းဆည်းမည်'
+                  : 'Save Branding, Viber & Paid Gate to Cloud'}
+            </button>
+          </form>
+        </section>
+
+        {/* Right: Telegram Bot Status & License Generator with Device Limit */}
+        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Bot className="w-5 h-5 text-sky-600" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {lang === 'my'
+                    ? 'Telegram License Bot, သက်တမ်း နှင့် Device ကန့်သတ်ချက်'
+                    : 'Telegram Auto-License Bot & Device Limits'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {lang === 'my'
+                    ? 'Telegram တွင် /gen30, /gen 30 2 CustomerName ဟုပို့၍ သက်တမ်း + Device Limit ပါသော Key နှင့် Link ထုတ်နိုင်ပါသည်။'
+                    : 'Use /gen30 or /gen <days> <devices> [note] in Telegram or generate keys directly below.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={loadBotStatus}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="text-slate-500">TELEGRAM_BOT_TOKEN</div>
+              <div
+                className={`font-semibold mt-1 ${
+                  botStatus?.telegramBotConfigured ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {botStatus?.telegramBotConfigured ? 'Configured' : 'Set in AI Studio Secrets'}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="text-slate-500">TELEGRAM_ADMIN_CHAT_ID</div>
+              <div
+                className={`font-semibold mt-1 ${
+                  botStatus?.telegramAdminConfigured ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {botStatus?.telegramAdminConfigured ? 'Authorized' : 'Set in AI Studio Secrets'}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="text-slate-500">LICENSE_SECRET</div>
+              <div
+                className={`font-semibold mt-1 ${
+                  botStatus?.licenseSecretConfigured ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {botStatus?.licenseSecretConfigured ? 'Persistent Secret Set' : 'Set in Secrets'}
+              </div>
+            </div>
+          </div>
+
+          {botStatus?.telegramBotConfigured && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs">
+              <span className="text-sky-900 break-all">
+                Webhook URL: <code className="font-mono">{botStatus.webhookUrl || 'APP_URL needed'}</code>
+              </span>
+              <button
+                type="button"
+                onClick={handleRegisterWebhook}
+                className="px-3 py-1.5 font-medium bg-sky-700 text-white rounded-md hover:bg-sky-800 whitespace-nowrap shrink-0"
+              >
+                Register Telegram Webhook
+              </button>
+            </div>
+          )}
+
+          {/* Direct Key Generator with Duration + Device Limit */}
+          <div className="pt-2 border-t border-slate-100 space-y-3">
+            <div className="text-xs font-semibold text-slate-900">
+              {lang === 'my'
+                ? 'Admin UI မှ License Key ထုတ်ရန် (သက်တမ်း + Device အရေအတွက်)'
+                : 'Generate License Key with Duration & Device Limit'}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <label className="sm:col-span-3 space-y-1 text-[11px] text-slate-600">
+                <span>{lang === 'my' ? 'သက်တမ်း (ရက်)' : 'Days'}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={36500}
+                  value={genDays}
+                  onChange={(e) => setGenDays(Number(e.target.value) || 30)}
+                  className="w-full h-9 px-2.5 text-sm font-mono border border-slate-300 rounded-md"
+                />
+              </label>
+              <label className="sm:col-span-3 space-y-1 text-[11px] text-slate-600">
+                <span>{lang === 'my' ? 'Device ကန့်သတ်ချက်' : 'Max Devices'}</span>
+                <select
+                  value={genDevices}
+                  onChange={(e) => setGenDevices(Number(e.target.value))}
+                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-md bg-white"
+                >
+                  <option value={1}>1 Device</option>
+                  <option value={2}>2 Devices</option>
+                  <option value={3}>3 Devices</option>
+                  <option value={5}>5 Devices</option>
+                  <option value={10}>10 Devices</option>
+                </select>
+              </label>
+              <label className="sm:col-span-4 space-y-1 text-[11px] text-slate-600">
+                <span>{lang === 'my' ? 'ဝယ်ယူသူအမည် / Note' : 'Customer Note'}</span>
+                <input
+                  type="text"
+                  placeholder="Customer name"
+                  value={genNote}
+                  onChange={(e) => setGenNote(e.target.value)}
+                  className="w-full h-9 px-3 text-sm border border-slate-300 rounded-md"
+                />
+              </label>
+              <div className="sm:col-span-2 flex items-end">
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => handleGenerateKey(genDays, genDevices, genNote)}
+                  className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Generate
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {[
+                { label: '1 Month (30d)', days: 30 },
+                { label: '3 Months (90d)', days: 90 },
+                { label: '1 Year (365d)', days: 365 },
+                { label: 'Lifetime', days: 36500 },
+              ].map((preset) => (
+                <button
+                  key={preset.days}
+                  type="button"
+                  disabled={generating}
+                  onClick={() => handleGenerateKey(preset.days, genDevices, genNote)}
+                  className="px-2.5 py-1 text-xs border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50"
+                >
+                  + {preset.label} ({genDevices} Dev)
+                </button>
+              ))}
+            </div>
+
+            {latestKey && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <code className="font-mono text-xs font-semibold text-emerald-950 break-all">
+                    {latestKey}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copyText(latestKey, 'latest')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white border border-emerald-300 rounded text-emerald-900 shrink-0"
+                  >
+                    {copiedId === 'latest' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    Copy Key
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-900 pt-1 border-t border-emerald-200/70">
+                  <span className="truncate font-mono">
+                    {activeCustomerUrl}/?key={latestKey}
+                    {latestProof ? `&sig=${latestProof}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(
+                        `${activeCustomerUrl}/?key=${encodeURIComponent(latestKey)}${latestProof ? `&sig=${encodeURIComponent(latestProof)}` : ''}`,
+                        'latest-link'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-emerald-300 rounded text-emerald-900 shrink-0"
+                  >
+                    {copiedId === 'latest-link' ? 'Copied' : 'Copy 1-Click Link'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* License Ledger Table */}
+          <div className="border border-slate-200 rounded-lg overflow-hidden">
+            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 text-xs font-semibold text-slate-700">
+              Issued Licenses & Bound Devices ({mergedKeys.length})
+            </div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 text-xs">
+              {mergedKeys.length === 0 ? (
+                <div className="p-4 text-center text-slate-500">
+                  No licenses generated yet.
+                </div>
+              ) : (
+                mergedKeys.map((lic) => (
+                  <div
+                    key={lic.keyId}
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-mono font-semibold text-slate-900 truncate">
+                        {lic.keyCode || `ID: ${lic.keyId}`} · {lic.planName}
+                      </div>
+                      <div className="text-slate-500 flex flex-wrap items-center gap-x-2">
+                        <span>{lic.status.toUpperCase()}</span>
+                        <span>·</span>
+                        <span>Exp {lic.expiresAtIso.slice(0, 10)}</span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                          <Laptop className="w-3 h-3" />
+                          {lic.boundDevices.length}/{lic.maxDevices} devices
+                        </span>
+                        {lic.note ? (
+                          <>
+                            <span>·</span>
+                            <span>{lic.note}</span>
+                          </>
+                        ) : null}
+                      </div>
+                      {lic.boundDevices.length > 0 && (
+                        <div className="text-[11px] text-slate-500">
+                          Registered: {lic.boundDevices.map((d) => d.deviceLabel).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {lic.keyCode && (
+                        <button
+                          type="button"
+                          onClick={() => copyText(lic.keyCode!, lic.keyId)}
+                          className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
+                          title="Copy Key"
+                        >
+                          {copiedId === lic.keyId ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      {lic.boundDevices.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetDevices(lic.keyId)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-50"
+                          title="Reset Bound Devices"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Reset Dev
+                        </button>
+                      )}
+                      {lic.status === 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevoke(lic.keyId)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                        >
+                          <ShieldOff className="w-3 h-3" />
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
