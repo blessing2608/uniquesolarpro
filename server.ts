@@ -262,7 +262,8 @@ function generateSignedLicenseKey(
 function verifyAndBindLicenseKey(
   rawKey: string,
   deviceId?: string,
-  deviceLabel?: string
+  deviceLabel?: string,
+  dryRun = false
 ): {
   valid: boolean;
   reason?: 'invalid' | 'revoked' | 'expired' | 'device_limit';
@@ -362,25 +363,29 @@ function verifyAndBindLicenseKey(
     const existingIdx = currentBindings.findIndex((b) => b.deviceId === cleanDeviceId);
     const nowIso = new Date().toISOString();
     if (existingIdx !== -1) {
-      currentBindings[existingIdx].lastSeenIso = nowIso;
-      if (cleanDeviceLabel) {
-        currentBindings[existingIdx].deviceLabel = cleanDeviceLabel;
+      if (!dryRun) {
+        currentBindings[existingIdx].lastSeenIso = nowIso;
+        if (cleanDeviceLabel) {
+          currentBindings[existingIdx].deviceLabel = cleanDeviceLabel;
+        }
+        deviceBindings.set(keyId, currentBindings);
+        saveLedger();
       }
-      deviceBindings.set(keyId, currentBindings);
-      saveLedger();
     } else if (currentBindings.length < maxDevices) {
-      currentBindings.push({
-        deviceId: cleanDeviceId,
-        deviceLabel: cleanDeviceLabel,
-        boundAtIso: nowIso,
-        lastSeenIso: nowIso,
-      });
-      deviceBindings.set(keyId, currentBindings);
-      const ledgerEntry = licenseLedger.get(keyId);
-      if (ledgerEntry) {
-        ledgerEntry.boundDevices = currentBindings;
+      if (!dryRun) {
+        currentBindings.push({
+          deviceId: cleanDeviceId,
+          deviceLabel: cleanDeviceLabel,
+          boundAtIso: nowIso,
+          lastSeenIso: nowIso,
+        });
+        deviceBindings.set(keyId, currentBindings);
+        const ledgerEntry = licenseLedger.get(keyId);
+        if (ledgerEntry) {
+          ledgerEntry.boundDevices = currentBindings;
+        }
+        saveLedger();
       }
-      saveLedger();
     } else {
       return {
         valid: false,
@@ -776,11 +781,12 @@ async function startServer(): Promise<void> {
     const rawKey = typeof req.body?.licenseKey === 'string' ? req.body.licenseKey : '';
     const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId : '';
     const deviceLabel = typeof req.body?.deviceLabel === 'string' ? req.body.deviceLabel : '';
+    const dryRun = Boolean(req.body?.dryRun);
     if (!rawKey.trim()) {
       res.status(400).json({ valid: false, reason: 'invalid', error: 'License key is required.' });
       return;
     }
-    const result = verifyAndBindLicenseKey(rawKey, deviceId, deviceLabel);
+    const result = verifyAndBindLicenseKey(rawKey, deviceId, deviceLabel, dryRun);
     res.json(result);
   });
 

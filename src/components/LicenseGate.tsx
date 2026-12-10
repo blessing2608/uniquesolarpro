@@ -70,6 +70,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
         deviceId,
         deviceLabel,
         branding,
+        strictDeviceCheck: true,
       });
 
       if (!data.valid || !data.keyId) {
@@ -81,10 +82,15 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
               : data.error || 'This license key has expired. Please renew to continue.'
           );
         } else if (data.reason === 'device_limit') {
+          const boundInfo =
+            data.boundDeviceLabels && data.boundDeviceLabels.length > 0
+              ? ` (${data.boundDeviceLabels.join(', ')})`
+              : '';
           setError(
             lang === 'my'
-              ? `Device အရေအတွက် ကန့်သတ်ချက် (${data.maxDevices || 1} Device) ပြည့်သွားပါပြီ။ Admin ထံ Device Reset တောင်းဆိုပါ။`
-              : data.error || 'Device limit reached for this license key.'
+              ? `ဤ License Key / Link ကို အခြား Device${boundInfo} တွင် ဝင်ရောက်အသုံးပြုပြီး ဖြစ်ပါသည်။ ခွင့်ပြုထားသော (${data.maxDevices || 1} Device) ပြည့်သွားပြီဖြစ်၍ နောက်ထပ် Device ဖြင့် ဝင်၍မရပါ။ Admin ထံ Device Reset တောင်းဆိုပါ။`
+              : data.error ||
+                `This license key / link is already bound to another device${boundInfo}. Maximum device limit (${data.maxDevices || 1}) reached.`
           );
         } else if (data.reason === 'revoked') {
           setError(
@@ -95,8 +101,9 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
         } else if (data.reason === 'unverified_offline') {
           setError(
             lang === 'my'
-              ? 'ဤ Key ကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ (သို့မဟုတ်) Telegram မှ 1-Click Open Link ဖြင့် ဖွင့်ရန် လိုအပ်ပါသည်။ Telegram Bot မှ ပို့ပေးသော "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ (သို့) Admin မှ AI Studio App ရှိ "Admin & Bot" ကို တစ်ကြိမ်ဖွင့်ပြီး Sync လုပ်ပေးပါ။'
-              : 'Unable to verify this key offline yet. Please tap the signed "1-Click Open" link sent by the Telegram Bot, or ask Admin to open AI Studio once to sync Telegram keys to Cloud Firestore.'
+              ? 'ဤ Key ကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ (သို့မဟုတ်) အင်တာနက်ချိတ်ဆက်မှု/Cloud Device Lock စစ်ဆေးမှု မအောင်မြင်ပါ။ Telegram Bot မှ "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ (သို့) အင်တာနက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။'
+              : data.error ||
+                'Unable to verify this key or device lock offline. Check internet connection, open the Telegram "1-Click Open" link, or ask Admin to sync keys.'
           );
         } else {
           setError(
@@ -171,7 +178,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
       return;
     }
 
-    const fallbackTimer = window.setTimeout(triggerActivation, 1600);
+    const fallbackTimer = window.setTimeout(triggerActivation, 2800);
     return () => window.clearTimeout(fallbackTimer);
   }, [pendingUrlActivation, brandingLoaded]);
 

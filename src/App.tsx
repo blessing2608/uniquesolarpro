@@ -303,6 +303,7 @@ export default function App() {
           deviceId: getOrCreateDeviceId(),
           deviceLabel: getDeviceLabel(),
           branding,
+          strictDeviceCheck: false,
         });
         if (!data.valid) {
           lockOut({
@@ -317,7 +318,11 @@ export default function App() {
                   ? lang === 'my'
                     ? 'ဤ License Key ကို Admin မှ ပိတ်သိမ်းထားပါသည်။'
                     : 'This license key was revoked by the administrator.'
-                  : data.error || 'License is no longer valid.',
+                  : data.reason === 'device_limit'
+                    ? lang === 'my'
+                      ? `ဤ License Key ကို အခြား Device တွင် အသုံးပြုထားပြီး ဖြစ်ပါသည် (သို့) Admin မှ Device Reset ပြုလုပ်လိုက်ပါပြီ (${data.maxDevices || 1} Device Limit)။`
+                      : data.error || 'This license is locked to another device or was reset by the administrator.'
+                    : data.error || 'License is no longer valid.',
           });
           return;
         }

@@ -264,6 +264,22 @@ service cloud.firestore {
       }
     }
 
+    // Pre-sync device claim slots for ECDSA-signed 1-Click keys before Admin cloud sync
+    match /licenseClaims/{licenseId}/slots/{slotNum} {
+      allow get: if isValidId(licenseId) && isValidSlotNum(slotNum);
+      allow list: if isAdmin();
+      allow create: if isValidId(licenseId) && isValidSlotNum(slotNum) && isValidDeviceSlot(incoming())
+        && (isAdmin() || !exists(/databases/$(database)/documents/licenses/$(licenseId)) || parentLicenseActiveAndSlotAllowed(licenseId, slotNum));
+      allow update: if isValidId(licenseId) && isValidSlotNum(slotNum) && isValidDeviceSlot(incoming())
+        && (isAdmin() || (
+          (!exists(/databases/$(database)/documents/licenses/$(licenseId)) || parentLicenseActiveAndSlotAllowed(licenseId, slotNum))
+          && incoming().deviceId == existing().deviceId
+          && incoming().boundAtIso == existing().boundAtIso
+          && incoming().diff(existing()).affectedKeys().hasOnly(['deviceLabel', 'lastSeenAt'])
+        ));
+      allow delete: if isAdmin() && isValidId(licenseId) && isValidSlotNum(slotNum);
+    }
+
     // Delegated admins
     match /admins/{uid} {
       allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());

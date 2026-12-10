@@ -200,6 +200,10 @@
       "schema": { "$ref": "#/entities/LicenseDeviceSlot" },
       "description": "Device slots (1..maxDevices) bound to an active license."
     },
+    "/licenseClaims/{licenseId}/slots/{slotNum}": {
+      "schema": { "$ref": "#/entities/LicenseDeviceSlot" },
+      "description": "Pre-sync device claim slots (1..maxDevices) locking 1-Click ECDSA keys to their activated device before Admin ledger sync."
+    },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Delegated administrator records."

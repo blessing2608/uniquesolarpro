@@ -1,8 +1,8 @@
 import { SiteBranding } from '../types/solar';
 import {
   batchSyncLicensesCloud,
+  bindClaimSlotCloud,
   bindDeviceSlotCloud,
-  checkFirestoreLicenseStatus,
   getCloudLicenseDoc,
   syncSiteBrandingMetaCloud,
 } from './cloudSync';
@@ -264,7 +264,9 @@ export async function verifyLicenseUniversal(params: {
   deviceId: string;
   deviceLabel: string;
   branding: SiteBranding;
+  strictDeviceCheck?: boolean;
 }): Promise<LicenseVerifyResult> {
+  const strictDeviceCheck = params.strictDeviceCheck !== false;
   const parsed = parseLicenseKeyFormat(params.licenseKey);
   if (!parsed.validFormat) {
     return { valid: false, reason: 'invalid', error: 'Invalid license key format.' };
@@ -296,30 +298,99 @@ export async function verifyLicenseUniversal(params: {
           licenseKey: parsed.cleanedKey,
           deviceId: params.deviceId,
           deviceLabel: params.deviceLabel,
+          dryRun: true,
         }),
       });
       window.clearTimeout(timer);
 
       if (res.ok) {
         const data = (await res.json()) as LicenseVerifyResult;
-        if (!data.valid) return data;
-
-        try {
-          const cloudStatus = await checkFirestoreLicenseStatus(parsed.keyId);
-          if (cloudStatus === 'revoked') {
-            return {
-              valid: false,
-              reason: 'revoked',
-              keyId: parsed.keyId,
-              error: 'This license key has been revoked by the administrator.',
-            };
+        if (!data.valid) {
+          // If server specifically flagged device_limit, revoked, or expired, reject immediately.
+          // If server returned 'invalid' (e.g. key generated directly on GitHub Pages with Cloud keyHash),
+          // continue to Cloud Firestore verification below.
+          if (data.reason && data.reason !== 'invalid') {
+            return data;
           }
-        } catch {
-          // Non-blocking if Telegram key hasn't synced to Firestore yet
+        } else {
+          // Cross-check & atomically lock device slot in Cloud Firestore so AI Studio and GitHub Pages share one device lock
+          try {
+            const cloudDoc = await getCloudLicenseDoc(parsed.keyId);
+            if (cloudDoc?.status === 'revoked') {
+              return {
+                valid: false,
+                reason: 'revoked',
+                keyId: parsed.keyId,
+                error: 'This license key has been revoked by the administrator.',
+              };
+            }
+
+            const effectiveMaxDevices =
+              cloudDoc?.maxDevices || data.maxDevices || parsed.maxDevices;
+            const slotRes = cloudDoc
+              ? await bindDeviceSlotCloud(
+                  parsed.keyId,
+                  effectiveMaxDevices,
+                  params.deviceId,
+                  params.deviceLabel
+                )
+              : await bindClaimSlotCloud(
+                  parsed.keyId,
+                  effectiveMaxDevices,
+                  params.deviceId,
+                  params.deviceLabel
+                );
+
+            if (!slotRes.allowed) {
+              return {
+                valid: false,
+                reason: 'device_limit',
+                keyId: parsed.keyId,
+                maxDevices: effectiveMaxDevices,
+                boundDeviceCount: slotRes.boundCount,
+                boundDeviceLabels: slotRes.boundLabels,
+                error: `Device limit reached (${slotRes.boundCount}/${effectiveMaxDevices} devices). Already registered on: ${slotRes.boundLabels.join(', ')}.`,
+              };
+            }
+          } catch {
+            if (strictDeviceCheck) {
+              return {
+                valid: false,
+                reason: 'unverified_offline',
+                keyId: parsed.keyId,
+                error:
+                  'Unable to verify device lock with Cloud Firestore. Check your internet connection and try again.',
+              };
+            }
+            throw new Error('Cloud device check failed during background verification.');
+          }
+
+          // Commit server-side device binding now that Cloud Firestore lock succeeded
+          try {
+            await fetch(resolveApiUrl('/api/licenses/verify'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                licenseKey: parsed.cleanedKey,
+                deviceId: params.deviceId,
+                deviceLabel: params.deviceLabel,
+                dryRun: false,
+              }),
+            });
+          } catch {
+            // Non-blocking: Cloud Firestore slot already enforces cross-origin lock
+          }
+
+          return data;
         }
-        return data;
       }
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message === 'Cloud device check failed during background verification.'
+      ) {
+        throw err;
+      }
       // Fall through to serverless Firestore + ECDSA verification
     }
   }
@@ -329,7 +400,16 @@ export async function verifyLicenseUniversal(params: {
   try {
     cloudDoc = await getCloudLicenseDoc(parsed.keyId);
   } catch {
-    cloudDoc = null;
+    if (strictDeviceCheck) {
+      return {
+        valid: false,
+        reason: 'unverified_offline',
+        keyId: parsed.keyId,
+        error:
+          'Unable to reach Cloud License Server to verify device lock. Please check your internet connection.',
+      };
+    }
+    throw new Error('Cloud license lookup failed during background verification.');
   }
 
   const hasValidEcdsaProof = await verifyEcdsaProof(
@@ -395,7 +475,16 @@ export async function verifyLicenseUniversal(params: {
         };
       }
     } catch {
-      // Allow verified license if slot binding write is transiently unavailable
+      if (strictDeviceCheck) {
+        return {
+          valid: false,
+          reason: 'unverified_offline',
+          keyId: parsed.keyId,
+          error:
+            'Unable to lock this device in Cloud Firestore. Please check your internet connection and try again.',
+        };
+      }
+      throw new Error('Cloud slot binding failed during background verification.');
     }
 
     return {
@@ -407,8 +496,40 @@ export async function verifyLicenseUniversal(params: {
     };
   }
 
-  // Brand-new Telegram key verified via 1-Click ECDSA P-256 signature before Admin panel sync
+  // Brand-new Telegram key verified via 1-Click ECDSA P-256 signature before Admin panel sync:
+  // STILL enforces strict atomic device claim slot in Cloud Firestore so a 2nd device CANNOT reuse the same link!
   if (hasValidEcdsaProof) {
+    try {
+      const claimRes = await bindClaimSlotCloud(
+        parsed.keyId,
+        parsed.maxDevices,
+        params.deviceId,
+        params.deviceLabel
+      );
+      if (!claimRes.allowed) {
+        return {
+          valid: false,
+          reason: 'device_limit',
+          keyId: parsed.keyId,
+          maxDevices: parsed.maxDevices,
+          boundDeviceCount: claimRes.boundCount,
+          boundDeviceLabels: claimRes.boundLabels,
+          error: `Device limit reached (${claimRes.boundCount}/${parsed.maxDevices} devices). Already registered on: ${claimRes.boundLabels.join(', ')}.`,
+        };
+      }
+    } catch {
+      if (strictDeviceCheck) {
+        return {
+          valid: false,
+          reason: 'unverified_offline',
+          keyId: parsed.keyId,
+          error:
+            'Unable to lock this device in Cloud Firestore. Please check your internet connection and try again.',
+        };
+      }
+      throw new Error('Cloud claim binding failed during background verification.');
+    }
+
     return {
       valid: true,
       keyId: parsed.keyId,

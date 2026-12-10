@@ -7,6 +7,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -671,55 +672,182 @@ export async function bindDeviceSlotCloud(
   const cleanDeviceId = deviceId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
   const cleanLabel = clampString(deviceLabel || 'Web Browser', 80);
 
-  let firstEmptySlot: number | null = null;
-  const labels: string[] = [];
+  const licSlotRefs = Array.from({ length: safeMax }, (_, i) =>
+    doc(db, 'licenses', docId, 'slots', String(i + 1))
+  );
+  const claimSlotRefs = Array.from({ length: safeMax }, (_, i) =>
+    doc(db, 'licenseClaims', docId, 'slots', String(i + 1))
+  );
 
-  for (let slot = 1; slot <= safeMax; slot++) {
-    const slotRef = doc(db, 'licenses', docId, 'slots', String(slot));
-    const snap = await getDoc(slotRef);
-    if (!snap.exists()) {
-      if (firstEmptySlot === null) {
-        firstEmptySlot = slot;
+  return runTransaction(db, async (tx) => {
+    const [licSnaps, claimSnaps] = await Promise.all([
+      Promise.all(licSlotRefs.map((ref) => tx.get(ref))),
+      Promise.all(claimSlotRefs.map((ref) => tx.get(ref))),
+    ]);
+
+    const boundMap = new Map<string, string>();
+    let myLicSlotIndex = -1;
+    let firstEmptyLicSlotIndex = -1;
+
+    licSnaps.forEach((snap, idx) => {
+      if (!snap.exists()) {
+        if (firstEmptyLicSlotIndex === -1) {
+          firstEmptyLicSlotIndex = idx;
+        }
+        return;
       }
-      continue;
-    }
-    const data = snap.data();
-    const slotDevId = String(data.deviceId || '');
-    const slotLabel = String(data.deviceLabel || 'Device');
-    if (slotDevId === cleanDeviceId) {
-      await updateDoc(slotRef, {
+      const data = snap.data();
+      const devId = String(data.deviceId || '');
+      const label = String(data.deviceLabel || 'Device');
+      if (devId) {
+        boundMap.set(devId, label);
+        if (devId === cleanDeviceId && myLicSlotIndex === -1) {
+          myLicSlotIndex = idx;
+        }
+      }
+    });
+
+    claimSnaps.forEach((snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      const devId = String(data.deviceId || '');
+      const label = String(data.deviceLabel || 'Device');
+      if (devId && !boundMap.has(devId)) {
+        boundMap.set(devId, label);
+      }
+    });
+
+    if (myLicSlotIndex !== -1) {
+      tx.update(licSlotRefs[myLicSlotIndex], {
         deviceLabel: cleanLabel,
         lastSeenAt: serverTimestamp(),
       });
+      boundMap.set(cleanDeviceId, cleanLabel);
       return {
         allowed: true,
-        boundCount: Math.max(1, labels.length + 1),
-        boundLabels: [...labels, cleanLabel],
+        boundCount: boundMap.size,
+        boundLabels: Array.from(boundMap.values()),
       };
     }
-    labels.push(slotLabel);
-  }
 
-  if (firstEmptySlot !== null) {
-    const targetRef = doc(db, 'licenses', docId, 'slots', String(firstEmptySlot));
-    await setDoc(targetRef, {
+    if (boundMap.has(cleanDeviceId)) {
+      if (firstEmptyLicSlotIndex !== -1) {
+        tx.set(licSlotRefs[firstEmptyLicSlotIndex], {
+          deviceId: cleanDeviceId,
+          deviceLabel: cleanLabel,
+          boundAtIso: new Date().toISOString(),
+          lastSeenAt: serverTimestamp(),
+        });
+      }
+      boundMap.set(cleanDeviceId, cleanLabel);
+      return {
+        allowed: true,
+        boundCount: boundMap.size,
+        boundLabels: Array.from(boundMap.values()),
+      };
+    }
+
+    if (boundMap.size >= safeMax || firstEmptyLicSlotIndex === -1) {
+      return {
+        allowed: false,
+        boundCount: boundMap.size,
+        boundLabels: Array.from(boundMap.values()),
+      };
+    }
+
+    tx.set(licSlotRefs[firstEmptyLicSlotIndex], {
       deviceId: cleanDeviceId,
       deviceLabel: cleanLabel,
       boundAtIso: new Date().toISOString(),
       lastSeenAt: serverTimestamp(),
     });
+    boundMap.set(cleanDeviceId, cleanLabel);
     return {
       allowed: true,
-      boundCount: labels.length + 1,
-      boundLabels: [...labels, cleanLabel],
+      boundCount: boundMap.size,
+      boundLabels: Array.from(boundMap.values()),
     };
-  }
+  });
+}
 
-  return {
-    allowed: false,
-    boundCount: labels.length,
-    boundLabels: labels,
-  };
+export async function bindClaimSlotCloud(
+  keyId: string,
+  maxDevices: number,
+  deviceId: string,
+  deviceLabel: string
+): Promise<{
+  allowed: boolean;
+  boundCount: number;
+  boundLabels: string[];
+}> {
+  const docId = sanitizeId(keyId);
+  const safeMax = Math.max(1, Math.min(50, Math.round(maxDevices)));
+  const cleanDeviceId = deviceId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  const cleanLabel = clampString(deviceLabel || 'Web Browser', 80);
+
+  const claimSlotRefs = Array.from({ length: safeMax }, (_, i) =>
+    doc(db, 'licenseClaims', docId, 'slots', String(i + 1))
+  );
+
+  return runTransaction(db, async (tx) => {
+    const claimSnaps = await Promise.all(claimSlotRefs.map((ref) => tx.get(ref)));
+
+    const boundMap = new Map<string, string>();
+    let mySlotIndex = -1;
+    let firstEmptySlotIndex = -1;
+
+    claimSnaps.forEach((snap, idx) => {
+      if (!snap.exists()) {
+        if (firstEmptySlotIndex === -1) {
+          firstEmptySlotIndex = idx;
+        }
+        return;
+      }
+      const data = snap.data();
+      const devId = String(data.deviceId || '');
+      const label = String(data.deviceLabel || 'Device');
+      if (devId) {
+        boundMap.set(devId, label);
+        if (devId === cleanDeviceId && mySlotIndex === -1) {
+          mySlotIndex = idx;
+        }
+      }
+    });
+
+    if (mySlotIndex !== -1) {
+      tx.update(claimSlotRefs[mySlotIndex], {
+        deviceLabel: cleanLabel,
+        lastSeenAt: serverTimestamp(),
+      });
+      boundMap.set(cleanDeviceId, cleanLabel);
+      return {
+        allowed: true,
+        boundCount: boundMap.size,
+        boundLabels: Array.from(boundMap.values()),
+      };
+    }
+
+    if (boundMap.size >= safeMax || firstEmptySlotIndex === -1) {
+      return {
+        allowed: false,
+        boundCount: boundMap.size,
+        boundLabels: Array.from(boundMap.values()),
+      };
+    }
+
+    tx.set(claimSlotRefs[firstEmptySlotIndex], {
+      deviceId: cleanDeviceId,
+      deviceLabel: cleanLabel,
+      boundAtIso: new Date().toISOString(),
+      lastSeenAt: serverTimestamp(),
+    });
+    boundMap.set(cleanDeviceId, cleanLabel);
+    return {
+      allowed: true,
+      boundCount: boundMap.size,
+      boundLabels: Array.from(boundMap.values()),
+    };
+  });
 }
 
 export async function listLicenseSlotsCloud(
@@ -727,15 +855,22 @@ export async function listLicenseSlotsCloud(
 ): Promise<Array<{ deviceId: string; deviceLabel: string; boundAtIso: string }>> {
   const docId = sanitizeId(keyId);
   try {
-    const snap = await getDocs(collection(db, 'licenses', docId, 'slots'));
-    return snap.docs.map((d) => {
+    const [licSnap, claimSnap] = await Promise.all([
+      getDocs(collection(db, 'licenses', docId, 'slots')),
+      getDocs(collection(db, 'licenseClaims', docId, 'slots')),
+    ]);
+    const map = new Map<string, { deviceId: string; deviceLabel: string; boundAtIso: string }>();
+    for (const d of [...claimSnap.docs, ...licSnap.docs]) {
       const data = d.data();
-      return {
-        deviceId: String(data.deviceId || d.id),
+      const devId = String(data.deviceId || d.id);
+      if (!devId) continue;
+      map.set(devId, {
+        deviceId: devId,
         deviceLabel: String(data.deviceLabel || 'Device'),
         boundAtIso: String(data.boundAtIso || ''),
-      };
-    });
+      });
+    }
+    return Array.from(map.values());
   } catch {
     return [];
   }
@@ -744,10 +879,14 @@ export async function listLicenseSlotsCloud(
 export async function clearDeviceSlotsCloud(keyId: string): Promise<void> {
   const docId = sanitizeId(keyId);
   try {
-    const snap = await getDocs(collection(db, 'licenses', docId, 'slots'));
-    if (snap.empty) return;
+    const [licSnap, claimSnap] = await Promise.all([
+      getDocs(collection(db, 'licenses', docId, 'slots')),
+      getDocs(collection(db, 'licenseClaims', docId, 'slots')),
+    ]);
+    const docs = [...licSnap.docs, ...claimSnap.docs];
+    if (docs.length === 0) return;
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
+    docs.forEach((d) => batch.delete(d.ref));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `licenses/${docId}/slots`);
