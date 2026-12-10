@@ -75,6 +75,16 @@ export function calculateTempAdjustedVoltage(
   return voltageStc * (1 + (tempCoeffPctPerC / 100) * deltaT);
 }
 
+export function resolveChannelStringPanels(channel: MpptChannelConfig): number[] {
+  const count = Math.max(0, Math.round(channel.stringsCount || 0));
+  if (count <= 0) return [];
+  const fallback = Math.max(0, Math.round(channel.panelsPerString || 0));
+  return Array.from({ length: count }, (_, idx) => {
+    const val = channel.stringPanels?.[idx];
+    return typeof val === 'number' && !Number.isNaN(val) ? Math.max(0, Math.round(val)) : fallback;
+  });
+}
+
 export function evaluateMpptChannel(
   channel: MpptChannelConfig,
   panel: SolarPanel,
@@ -84,19 +94,23 @@ export function evaluateMpptChannel(
   panelVmpColdV: number,
   effectiveMaxDcVoltageV: number
 ): MpptEvaluation {
-  const { mpptIndex, stringsCount, panelsPerString } = channel;
+  const { mpptIndex } = channel;
   const maxStringsLimit = getMpptStringsLimit(inverter, mpptIndex);
   const maxImpLimitA = getMpptMaxImpA(inverter, mpptIndex);
   const maxIscLimitA = getMpptMaxIscA(inverter, mpptIndex);
 
-  const totalPanels = stringsCount * panelsPerString;
+  const stringPanels = resolveChannelStringPanels(channel);
+  const activeStrings = stringPanels.filter((n) => n > 0);
+  const activeCount = activeStrings.length;
+  const totalPanels = activeStrings.reduce((sum, n) => sum + n, 0);
   const totalPowerW = totalPanels * panel.pmaxW;
 
-  if (stringsCount <= 0 || panelsPerString <= 0) {
+  if (activeCount <= 0 || totalPanels <= 0) {
     return {
       mpptIndex,
       stringsCount: 0,
-      panelsPerString,
+      panelsPerString: channel.panelsPerString,
+      stringPanels,
       totalPanels: 0,
       totalPowerW: 0,
       vocColdV: 0,
@@ -114,13 +128,16 @@ export function evaluateMpptChannel(
     };
   }
 
-  const vocColdV = panelsPerString * panelVocColdV;
-  const vocStcV = panelsPerString * panel.vocV;
-  const vmpHotV = panelsPerString * panelVmpHotV;
-  const vmpStcV = panelsPerString * panel.vmpV;
-  const vmpColdV = panelsPerString * panelVmpColdV;
-  const totalImpA = stringsCount * panel.impA;
-  const totalIscA = stringsCount * panel.iscA;
+  const minSeries = Math.min(...activeStrings);
+  const maxSeries = Math.max(...activeStrings);
+
+  const vocColdV = maxSeries * panelVocColdV;
+  const vocStcV = minSeries * panel.vocV;
+  const vmpHotV = minSeries * panelVmpHotV;
+  const vmpStcV = minSeries * panel.vmpV;
+  const vmpColdV = maxSeries * panelVmpColdV;
+  const totalImpA = activeCount * panel.impA;
+  const totalIscA = activeCount * panel.iscA;
 
   const issues: MpptEvaluation['issues'] = [];
 
@@ -178,6 +195,23 @@ export function evaluateMpptChannel(
     });
   }
 
+  if (new Set(activeStrings).size > 1) {
+    const descEn = stringPanels
+      .map((n, idx) => (n > 0 ? `${idx + 1}S:${n}` : null))
+      .filter(Boolean)
+      .join(', ');
+    const descMy = stringPanels
+      .map((n, idx) => (n > 0 ? `${idx + 1}S: ${n}ချပ်` : null))
+      .filter(Boolean)
+      .join('၊ ');
+    issues.push({
+      code: 'STRING_MISMATCH',
+      level: 'warning',
+      messageEn: `Parallel strings on MPPT ${mpptIndex} have unequal panel counts (${descEn}); string voltage mismatch causes efficiency loss.`,
+      messageMy: `MPPT ${mpptIndex} ရှိ String များ (${descMy}) အချပ်ရေ မတူညီသဖြင့် ဗို့အားကွာဟပြီး Watt အနည်းငယ် လျော့နိုင်ပါသည်။`,
+    });
+  }
+
   let severity: ValidationSeverity = 'safe';
   if (issues.some((i) => i.level === 'danger')) {
     severity = 'danger';
@@ -196,8 +230,9 @@ export function evaluateMpptChannel(
 
   return {
     mpptIndex,
-    stringsCount,
-    panelsPerString,
+    stringsCount: activeCount,
+    panelsPerString: maxSeries,
+    stringPanels,
     totalPanels,
     totalPowerW,
     vocColdV,
@@ -390,6 +425,7 @@ export function buildAutoMpptConfigs(
       mpptIndex: i,
       stringsCount,
       panelsPerString,
+      stringPanels: Array.from({ length: stringsCount }, () => panelsPerString),
     });
   }
 

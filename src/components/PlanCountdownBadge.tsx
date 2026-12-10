@@ -120,3 +120,87 @@ export const PlanCountdownBadge: React.FC<PlanCountdownBadgeProps> = ({
     </div>
   );
 };
+
+interface LicenseCountdownTagProps {
+  expiresAtIso: string;
+  status: 'active' | 'revoked';
+  lang: Language;
+}
+
+export const LicenseCountdownTag: React.FC<LicenseCountdownTagProps> = ({
+  expiresAtIso,
+  status,
+  lang,
+}) => {
+  const isLifetime = !expiresAtIso || expiresAtIso.startsWith('2099');
+  const expiryMs = isLifetime ? Infinity : Date.parse(expiresAtIso);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [expiresAtIso]);
+
+  useEffect(() => {
+    if (isLifetime || Number.isNaN(expiryMs) || status === 'revoked') return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isLifetime, expiryMs, status]);
+
+  if (status === 'revoked') {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-red-200 bg-red-50 text-red-700 font-mono text-[11px] font-medium">
+        {lang === 'my' ? 'ပိတ်သိမ်းထားသည်' : 'Revoked'}
+      </span>
+    );
+  }
+
+  if (isLifetime || Number.isNaN(expiryMs)) {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 font-mono text-[11px] font-medium">
+        <Clock className="w-3 h-3 shrink-0" />
+        {lang === 'my' ? 'တစ်သက်တာ (Lifetime)' : 'Lifetime'}
+      </span>
+    );
+  }
+
+  const remainingMs = expiryMs - nowMs;
+  if (remainingMs <= 0) {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-red-200 bg-red-50 text-red-700 font-mono text-[11px] font-medium">
+        <Clock className="w-3 h-3 shrink-0" />
+        {lang === 'my' ? 'သက်တမ်းကုန်ဆုံးပြီး' : 'Expired'}
+      </span>
+    );
+  }
+
+  const totalSeconds = Math.floor(remainingMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const toneClass =
+    remainingMs <= 86_400_000
+      ? 'border-red-200 bg-red-50 text-red-800'
+      : remainingMs <= 7 * 86_400_000
+        ? 'border-orange-200 bg-orange-50 text-orange-800'
+        : 'border-emerald-200 bg-emerald-50 text-emerald-800';
+
+  const countdownText =
+    lang === 'my'
+      ? days > 0
+        ? `${days}ရက် ${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
+        : `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
+      : days > 0
+        ? `${days}d ${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`
+        : `${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[11px] font-semibold tabular-nums ${toneClass}`}
+    >
+      <Clock className="w-3 h-3 shrink-0" />
+      <span>{lang === 'my' ? `ကျန် ${countdownText}` : `${countdownText} left`}</span>
+    </span>
+  );
+};

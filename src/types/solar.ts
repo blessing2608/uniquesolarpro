@@ -59,6 +59,7 @@ export interface MpptChannelConfig {
   mpptIndex: number; // 1-based
   stringsCount: number; // 0 .. inverter.stringsPerMppt
   panelsPerString: number;
+  stringPanels?: number[];
 }
 
 export type ValidationSeverity = 'safe' | 'warning' | 'danger' | 'unused';
@@ -67,6 +68,7 @@ export interface MpptEvaluation {
   mpptIndex: number;
   stringsCount: number;
   panelsPerString: number;
+  stringPanels: number[];
   totalPanels: number;
   totalPowerW: number;
   vocColdV: number;
@@ -88,6 +90,7 @@ export interface MpptEvaluation {
       | 'ABOVE_MPPT_COLD'
       | 'OVERCURRENT_ISC'
       | 'CLIPPING_IMP'
+      | 'STRING_MISMATCH'
       | 'OK';
     messageEn: string;
     messageMy: string;

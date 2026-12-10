@@ -22,7 +22,11 @@ import {
   SolarPanel,
   StringSizingSummary,
 } from '../types/solar';
-import { formatMpptSpecList, getTotalInverterStrings } from '../utils/solarMath';
+import {
+  formatMpptSpecList,
+  getTotalInverterStrings,
+  resolveChannelStringPanels,
+} from '../utils/solarMath';
 import { VoltageEnvelopeChart } from './VoltageEnvelopeChart';
 import solarArrayHeroImg from '../assets/images/solar_array_hero_1796565359671.jpg';
 
@@ -102,21 +106,70 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
     });
   };
 
-  const updateChannel = (
-    mpptIndex: number,
-    patch: Partial<Pick<MpptChannelConfig, 'stringsCount' | 'panelsPerString'>>
-  ) => {
+  const updateStringsCount = (mpptIndex: number, nextStringsCount: number) => {
+    const safeStrings = Math.max(0, Math.round(nextStringsCount));
     onChangeMpptConfigs(
-      mpptConfigs.map((c) => (c.mpptIndex === mpptIndex ? { ...c, ...patch } : c))
+      mpptConfigs.map((c) => {
+        if (c.mpptIndex !== mpptIndex) return c;
+        const currentList = resolveChannelStringPanels(c);
+        const fallbackCount =
+          currentList.find((n) => n > 0) ||
+          c.panelsPerString ||
+          summary?.optimalPanelsPerString ||
+          0;
+        if (safeStrings === 0) {
+          return {
+            ...c,
+            stringsCount: 0,
+            panelsPerString: fallbackCount,
+            stringPanels: [],
+          };
+        }
+        const nextList = Array.from({ length: safeStrings }, (_, idx) =>
+          currentList[idx] !== undefined ? currentList[idx] : fallbackCount
+        );
+        return {
+          ...c,
+          stringsCount: safeStrings,
+          panelsPerString: nextList.find((n) => n > 0) ?? fallbackCount,
+          stringPanels: nextList,
+        };
+      })
+    );
+    setInspectedMppt(mpptIndex);
+  };
+
+  const updateSingleStringPanels = (
+    mpptIndex: number,
+    stringIdx: number,
+    nextCount: number
+  ) => {
+    const safePanels = Math.max(0, Math.min(40, Math.round(nextCount)));
+    onChangeMpptConfigs(
+      mpptConfigs.map((c) => {
+        if (c.mpptIndex !== mpptIndex) return c;
+        const currentList = resolveChannelStringPanels(c);
+        while (currentList.length <= stringIdx) {
+          currentList.push(c.panelsPerString || 0);
+        }
+        currentList[stringIdx] = safePanels;
+        return {
+          ...c,
+          panelsPerString: currentList.find((n) => n > 0) ?? safePanels,
+          stringPanels: currentList,
+        };
+      })
     );
     setInspectedMppt(mpptIndex);
   };
 
   const applySeriesToAllActive = (panelsCount: number) => {
+    const safeCount = Math.max(0, Math.round(panelsCount));
     onChangeMpptConfigs(
       mpptConfigs.map((c) => ({
         ...c,
-        panelsPerString: Math.max(0, panelsCount),
+        panelsPerString: safeCount,
+        stringPanels: Array.from({ length: Math.max(0, c.stringsCount) }, () => safeCount),
       }))
     );
   };
@@ -865,78 +918,114 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                 </div>
 
                 {/* Controls Row */}
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 pt-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div>
-                    <div className="text-[11px] text-slate-500 mb-1">{labels.strings}</div>
-                    <div className="inline-flex items-center border border-slate-200 rounded-md overflow-hidden bg-white">
-                      {Array.from({ length: ev.maxStringsLimit + 1 }, (_, s) => s).map(
-                        (sVal) => (
-                          <button
-                            key={sVal}
-                            type="button"
-                            onClick={() =>
-                              updateChannel(ev.mpptIndex, { stringsCount: sVal })
-                            }
-                            className={`px-2.5 py-1.5 text-xs font-mono tabular-nums transition-colors ${
-                              (cfg?.stringsCount ?? 0) === sVal
-                                ? 'bg-slate-900 text-white font-medium'
-                                : 'text-slate-600 hover:bg-slate-100'
-                            }`}
-                          >
-                            {sVal === 0 ? 'Off' : `${sVal}S`}
-                          </button>
-                        )
+                {(() => {
+                  const stringList = cfg ? resolveChannelStringPanels(cfg) : [];
+                  return (
+                    <div
+                      className="space-y-3 pt-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-slate-500">{labels.strings}</div>
+                        <div className="inline-flex items-center border border-slate-200 rounded-md overflow-hidden bg-white">
+                          {Array.from({ length: ev.maxStringsLimit + 1 }, (_, s) => s).map(
+                            (sVal) => (
+                              <button
+                                key={sVal}
+                                type="button"
+                                onClick={() => updateStringsCount(ev.mpptIndex, sVal)}
+                                className={`px-2.5 py-1.5 text-xs font-mono tabular-nums transition-colors ${
+                                  (cfg?.stringsCount ?? 0) === sVal
+                                    ? 'bg-slate-900 text-white font-medium'
+                                    : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                {sVal === 0 ? 'Off' : `${sVal}S`}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      {stringList.length === 0 ? (
+                        <div className="text-[11px] text-slate-400">
+                          {lang === 'my'
+                            ? 'Off ဖြစ်နေပါသည် — 1S (သို့) 2S ကိုရွေးပြီး Solar အချပ်ရေထည့်ပါ'
+                            : 'Select 1S or more above to set panels per string.'}
+                        </div>
+                      ) : (
+                        <div className="space-y-2 pt-2 border-t border-slate-100">
+                          <div className="text-[11px] text-slate-500">
+                            {labels.panelsPerString}
+                          </div>
+                          {stringList.map((panelCount, sIdx) => (
+                            <div
+                              key={sIdx}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="inline-flex items-center justify-center px-2 h-7 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-semibold text-slate-800 shrink-0">
+                                  {sIdx + 1}S
+                                </span>
+                                <span className="text-[11px] font-mono text-slate-500 truncate tabular-nums">
+                                  {panelCount > 0
+                                    ? `${((panelCount * selectedPanel.pmaxW) / 1000).toFixed(2)} kWp · ${(panelCount * summary.panelVocColdV).toFixed(0)}V`
+                                    : lang === 'my'
+                                      ? '0 ချပ်'
+                                      : '0 panels'}
+                                </span>
+                              </div>
+                              <div className="inline-flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease string ${sIdx + 1} panels`}
+                                  onClick={() =>
+                                    updateSingleStringPanels(
+                                      ev.mpptIndex,
+                                      sIdx,
+                                      Math.max(0, panelCount - 1)
+                                    )
+                                  }
+                                  className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={40}
+                                  value={panelCount}
+                                  onChange={(e) =>
+                                    updateSingleStringPanels(
+                                      ev.mpptIndex,
+                                      sIdx,
+                                      Math.max(0, Number(e.target.value) || 0)
+                                    )
+                                  }
+                                  className="w-14 h-8 text-center font-mono text-sm tabular-nums border border-slate-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Increase string ${sIdx + 1} panels`}
+                                  onClick={() =>
+                                    updateSingleStringPanels(
+                                      ev.mpptIndex,
+                                      sIdx,
+                                      panelCount + 1
+                                    )
+                                  }
+                                  className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[11px] text-slate-500 mb-1">
-                      {labels.panelsPerString}
-                    </div>
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label="Decrease panels per string"
-                        onClick={() =>
-                          updateChannel(ev.mpptIndex, {
-                            panelsPerString: Math.max(0, (cfg?.panelsPerString ?? 0) - 1),
-                          })
-                        }
-                        className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        max={40}
-                        value={cfg?.panelsPerString ?? 0}
-                        onChange={(e) =>
-                          updateChannel(ev.mpptIndex, {
-                            panelsPerString: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-14 h-8 text-center font-mono text-sm tabular-nums border border-slate-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
-                      />
-                      <button
-                        type="button"
-                        aria-label="Increase panels per string"
-                        onClick={() =>
-                          updateChannel(ev.mpptIndex, {
-                            panelsPerString: (cfg?.panelsPerString ?? 0) + 1,
-                          })
-                        }
-                        className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Metrics Grid */}
                 {ev.totalPanels > 0 && (
@@ -1072,7 +1161,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                     </td>
 
                     {/* Strings selector */}
-                    <td className="py-3.5 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-3.5 px-4 whitespace-nowrap align-top" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center border border-slate-200 rounded-md overflow-hidden bg-white">
                         {Array.from(
                           { length: ev.maxStringsLimit + 1 },
@@ -1081,9 +1170,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                           <button
                             key={sVal}
                             type="button"
-                            onClick={() =>
-                              updateChannel(ev.mpptIndex, { stringsCount: sVal })
-                            }
+                            onClick={() => updateStringsCount(ev.mpptIndex, sVal)}
                             className={`px-2.5 py-1 text-xs font-mono tabular-nums transition-colors ${
                               (cfg?.stringsCount ?? 0) === sVal
                                 ? 'bg-slate-900 text-white font-medium'
@@ -1096,55 +1183,81 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                       </div>
                     </td>
 
-                    {/* Panels per string stepper */}
-                    <td className="py-3.5 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          aria-label="Decrease panels per string"
-                          onClick={() =>
-                            updateChannel(ev.mpptIndex, {
-                              panelsPerString: Math.max(0, (cfg?.panelsPerString ?? 0) - 1),
-                            })
-                          }
-                          className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <input
-                          type="number"
-                          min={0}
-                          max={40}
-                          value={cfg?.panelsPerString ?? 0}
-                          onChange={(e) =>
-                            updateChannel(ev.mpptIndex, {
-                              panelsPerString: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                          className="w-14 h-8 text-center font-mono text-sm tabular-nums border border-slate-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
-                        />
-                        <button
-                          type="button"
-                          aria-label="Increase panels per string"
-                          onClick={() =>
-                            updateChannel(ev.mpptIndex, {
-                              panelsPerString: (cfg?.panelsPerString ?? 0) + 1,
-                            })
-                          }
-                          className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                    {/* Panels per string independent steppers (1S, 2S, ...) */}
+                    <td className="py-3.5 px-4 whitespace-nowrap align-top" onClick={(e) => e.stopPropagation()}>
+                      {(() => {
+                        const stringList = cfg ? resolveChannelStringPanels(cfg) : [];
+                        if (stringList.length === 0) {
+                          return <span className="text-xs text-slate-400">—</span>;
+                        }
+                        return (
+                          <div className="space-y-1.5">
+                            {stringList.map((panelCount, sIdx) => (
+                              <div key={sIdx} className="inline-flex items-center gap-1.5 block">
+                                <span className="inline-flex items-center justify-center w-7 h-8 rounded bg-slate-100 border border-slate-200 font-mono text-[11px] font-semibold text-slate-700 shrink-0">
+                                  {sIdx + 1}S
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease string ${sIdx + 1} panels`}
+                                  onClick={() =>
+                                    updateSingleStringPanels(
+                                      ev.mpptIndex,
+                                      sIdx,
+                                      Math.max(0, panelCount - 1)
+                                    )
+                                  }
+                                  className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={40}
+                                  value={panelCount}
+                                  onChange={(e) =>
+                                    updateSingleStringPanels(
+                                      ev.mpptIndex,
+                                      sIdx,
+                                      Math.max(0, Number(e.target.value) || 0)
+                                    )
+                                  }
+                                  className="w-14 h-8 text-center font-mono text-sm tabular-nums border border-slate-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Increase string ${sIdx + 1} panels`}
+                                  onClick={() =>
+                                    updateSingleStringPanels(
+                                      ev.mpptIndex,
+                                      sIdx,
+                                      panelCount + 1
+                                    )
+                                  }
+                                  className="w-8 h-8 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Total panels / power */}
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap align-top">
                       {ev.totalPanels > 0 ? (
                         <div>
                           <div className="font-semibold text-slate-900">
                             {ev.totalPanels} {lang === 'my' ? 'ချပ်' : 'pcs'}
                           </div>
+                          {ev.stringPanels.filter((n) => n > 0).length > 1 && (
+                            <div className="text-[11px] text-slate-500">
+                              ({ev.stringPanels.filter((n) => n > 0).join('+')})
+                            </div>
+                          )}
                           <div className="text-xs text-slate-500">
                             {(ev.totalPowerW / 1000).toFixed(2)} kWp
                           </div>

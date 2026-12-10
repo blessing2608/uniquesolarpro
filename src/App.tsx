@@ -398,6 +398,7 @@ export default function App() {
         mpptIndex: idx + 1,
         stringsCount: 0,
         panelsPerString: 0,
+        stringPanels: [],
       }))
     );
   };
@@ -413,6 +414,7 @@ export default function App() {
             mpptIndex: idx + 1,
             stringsCount: 0,
             panelsPerString: 0,
+            stringPanels: [],
           }
         );
       }

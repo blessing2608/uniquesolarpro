@@ -44,7 +44,14 @@ export const VoltageEnvelopeChart: React.FC<VoltageEnvelopeChartProps> = ({
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             {hasString
-              ? `MPPT ${activeEval.mpptIndex}: ${activeEval.panelsPerString} panels in series · Hot Vmp ${activeEval.vmpHotV.toFixed(0)}V to Cold Voc ${activeEval.vocColdV.toFixed(0)}V`
+              ? (() => {
+                  const activeList = activeEval.stringPanels.filter((n) => n > 0);
+                  const breakdown =
+                    activeList.length > 1 && new Set(activeList).size > 1
+                      ? activeList.map((n, i) => `${i + 1}S:${n}`).join(' + ') + ' panels'
+                      : `${activeEval.panelsPerString} panels in series`;
+                  return `MPPT ${activeEval.mpptIndex}: ${breakdown} · Hot Vmp ${activeEval.vmpHotV.toFixed(0)}V to Cold Voc ${activeEval.vocColdV.toFixed(0)}V`;
+                })()
               : lang === 'my'
                 ? 'MPPT တစ်ခုကို ရွေးချယ်ပြီး ဗို့အား အခြေအနေကို ကြည့်ရှုပါ။'
                 : 'Configure an active MPPT channel below to inspect its thermal voltage span.'}

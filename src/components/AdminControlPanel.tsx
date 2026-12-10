@@ -45,6 +45,7 @@ import {
 } from '../types/solar';
 import { compressLogoFile } from '../utils/logoUpload';
 import { buildViberChatUrl } from '../utils/viber';
+import { LicenseCountdownTag } from './PlanCountdownBadge';
 
 interface AdminControlPanelProps {
   lang: Language;
@@ -139,15 +140,15 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     }
   }, [branding]);
 
-  const loadCloudDeviceSlots = async (records: LicenseRecord[]) => {
+  const loadCloudDeviceSlots = async (records: Array<{ keyId: string }>) => {
     if (!isAdmin || records.length === 0) return;
     try {
-      const target = records.slice(0, 30);
+      const uniqueIds = Array.from(new Set(records.map((r) => r.keyId))).slice(0, 60);
       const entries = await Promise.all(
-        target.map(async (lic) => {
-          const slots = await listLicenseSlotsCloud(lic.keyId);
+        uniqueIds.map(async (keyId) => {
+          const slots = await listLicenseSlotsCloud(keyId);
           return [
-            lic.keyId,
+            keyId,
             slots.map((s) => ({
               deviceId: s.deviceId,
               deviceLabel: s.deviceLabel,
@@ -180,9 +181,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
         setCustomerUrlInput(
           (prev) => prev || data.customerAppUrl || branding.customerAppUrl || window.location.origin
         );
+        void loadCloudDeviceSlots([...data.recentKeys, ...cloudLicenses]);
+      } else {
+        await loadCloudDeviceSlots(cloudLicenses);
       }
     } catch {
-      // Ignore transient load error
+      await loadCloudDeviceSlots(cloudLicenses);
     }
   };
 
@@ -215,10 +219,10 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   }, [isAdmin, user?.uid]);
 
   useEffect(() => {
-    if (isAdmin && isStaticHostOnly && cloudLicenses.length > 0) {
-      void loadCloudDeviceSlots(cloudLicenses);
+    if (isAdmin && cloudLicenses.length > 0) {
+      void loadCloudDeviceSlots([...(botStatus?.recentKeys || []), ...cloudLicenses]);
     }
-  }, [isAdmin, isStaticHostOnly, cloudLicenses]);
+  }, [isAdmin, cloudLicenses]);
 
   const handleManualCloudSync = async () => {
     if (!isAdmin || !auth.currentUser) return;
@@ -613,12 +617,26 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       boundDevices: BoundDeviceInfo[];
     }> = [];
 
+    const mergeDevices = (
+      serverList: BoundDeviceInfo[],
+      cloudList: BoundDeviceInfo[]
+    ): BoundDeviceInfo[] => {
+      const map = new Map<string, BoundDeviceInfo>();
+      for (const d of cloudList) {
+        map.set(d.deviceId, d);
+      }
+      for (const d of serverList) {
+        map.set(d.deviceId, d);
+      }
+      return Array.from(map.values());
+    };
+
     for (const sk of botStatus?.recentKeys || []) {
       seen.add(sk.keyId);
       const cloudSlots = cloudSlotsByKeyId[sk.keyId] || [];
       combined.push({
         ...sk,
-        boundDevices: sk.boundDevices.length > 0 ? sk.boundDevices : cloudSlots,
+        boundDevices: mergeDevices(sk.boundDevices, cloudSlots),
       });
     }
     for (const fl of cloudLicenses) {
@@ -633,7 +651,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           expiresAtIso: fl.expiresAtIso,
           status: fl.status,
           note: fl.note,
-          boundDevices: srv?.boundDevices?.length ? srv.boundDevices : cloudSlots,
+          boundDevices: mergeDevices(srv?.boundDevices || [], cloudSlots),
         });
       }
     }
@@ -1228,14 +1246,20 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     key={lic.keyId}
                     className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 space-y-1">
                       <div className="font-mono font-semibold text-slate-900 truncate">
                         {lic.keyCode || `ID: ${lic.keyId}`} · {lic.planName}
                       </div>
-                      <div className="text-slate-500 flex flex-wrap items-center gap-x-2">
+                      <div className="text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span>{lic.status.toUpperCase()}</span>
                         <span>·</span>
                         <span>Exp {lic.expiresAtIso.slice(0, 10)}</span>
+                        <span>·</span>
+                        <LicenseCountdownTag
+                          expiresAtIso={lic.expiresAtIso}
+                          status={lic.status}
+                          lang={lang}
+                        />
                         <span>·</span>
                         <span className="inline-flex items-center gap-1 font-medium text-slate-700">
                           <Laptop className="w-3 h-3" />
@@ -1248,9 +1272,32 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                           </>
                         ) : null}
                       </div>
-                      {lic.boundDevices.length > 0 && (
-                        <div className="text-[11px] text-slate-500">
-                          Registered: {lic.boundDevices.map((d) => d.deviceLabel).join(', ')}
+                      {lic.boundDevices.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="text-[11px] font-medium text-slate-600">
+                            {lang === 'my' ? 'ယူသုံးထားသော Device:' : 'Bound Devices:'}
+                          </span>
+                          {lic.boundDevices.map((d) => (
+                            <span
+                              key={d.deviceId}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-[11px] text-slate-700"
+                              title={`Device ID: ${d.deviceId}`}
+                            >
+                              <Laptop className="w-3 h-3 text-slate-500 shrink-0" />
+                              <span className="font-medium">{d.deviceLabel}</span>
+                              {d.boundAtIso ? (
+                                <span className="text-slate-400 font-mono">
+                                  ({d.boundAtIso.slice(0, 10)})
+                                </span>
+                              ) : null}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-slate-400">
+                          {lang === 'my'
+                            ? 'ယူသုံးထားသော Device မရှိသေးပါ (0 device)'
+                            : 'No device bound yet'}
                         </div>
                       )}
                     </div>

@@ -479,10 +479,15 @@ export function serializeSizingReportCsv(
   ];
 
   for (const ev of summary.mpptEvaluations) {
+    const activeList = ev.stringPanels.filter((n) => n > 0);
+    const seriesCell =
+      activeList.length > 1 && new Set(activeList).size > 1
+        ? activeList.join('+')
+        : ev.panelsPerString;
     rows.push([
       `MPPT ${ev.mpptIndex}`,
       ev.stringsCount,
-      ev.panelsPerString,
+      seriesCell,
       ev.totalPanels,
       ev.totalPowerW,
       ev.vocColdV.toFixed(1),
