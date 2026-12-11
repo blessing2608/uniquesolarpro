@@ -174,7 +174,7 @@ service cloud.firestore {
       && data.expiresAtIso is string && data.expiresAtIso.size() <= 40
       && data.status in ['active', 'revoked']
       && (!('note' in data) || (data.note is string && data.note.size() <= 160))
-      && data.createdBy is string && data.createdBy == request.auth.uid
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
       && data.updatedAt == request.time;
     }
 
@@ -289,7 +289,9 @@ service cloud.firestore {
     match /licenses/{licenseId} {
       allow get: if isValidId(licenseId) && (isAdmin() || resource == null || resource.data.status in ['active', 'revoked']);
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(licenseId) && isValidLicense(incoming()) && incoming().createdAt == request.time;
+      allow create: if isAdmin() && isValidId(licenseId) && isValidLicense(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(licenseId) && isValidLicense(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt

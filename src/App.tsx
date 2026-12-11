@@ -277,6 +277,7 @@ export default function App() {
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
           customerAppUrl?: string;
+          configuredPublicAppUrl?: string;
           publicBackendUrl?: string;
           licensePublicKeyJwk?: string;
           recentKeys?: Array<{
@@ -291,6 +292,22 @@ export default function App() {
           }>;
         };
         if (cancelled) return;
+        const savedCloudUrl = (branding.customerAppUrl || '').trim().replace(/\/+$/, '');
+        const serverConfiguredUrl = (data.configuredPublicAppUrl || '').trim().replace(/\/+$/, '');
+        const hasCustomCloudUrl = Boolean(savedCloudUrl && !savedCloudUrl.includes('.run.app'));
+
+        // Restore saved GitHub Pages URL back to backend after container restarts
+        if (hasCustomCloudUrl && !serverConfiguredUrl) {
+          void fetch(resolveApiUrl('/api/admin/set-public-url'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ publicAppUrl: savedCloudUrl }),
+          }).catch(() => undefined);
+        }
+
         const backendApiUrl =
           data.publicBackendUrl ||
           (window.location.origin.startsWith('https://') ? window.location.origin : undefined);
@@ -298,7 +315,7 @@ export default function App() {
           uid: user.uid,
           recentKeys: data.recentKeys || [],
           cloudLicenses,
-          customerAppUrl: data.customerAppUrl,
+          customerAppUrl: serverConfiguredUrl || (hasCustomCloudUrl ? savedCloudUrl : undefined),
           backendApiUrl,
           licensePublicKeyJwk: data.licensePublicKeyJwk,
         });

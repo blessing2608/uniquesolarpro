@@ -559,6 +559,8 @@ export interface ServerKeySyncItem {
   note: string;
 }
 
+let syncQueueTail: Promise<unknown> = Promise.resolve();
+
 export async function syncServerLicenseMetadataToCloud(params: {
   uid: string;
   recentKeys: ServerKeySyncItem[];
@@ -568,45 +570,51 @@ export async function syncServerLicenseMetadataToCloud(params: {
   licensePublicKeyJwk?: string;
   forceAllKeys?: boolean;
 }): Promise<{ syncedKeys: number; syncedMeta: boolean }> {
-  const existingMap = new Map(
-    (params.cloudLicenses || []).map((c) => [c.keyId, c])
-  );
-
-  const toSync = params.forceAllKeys
-    ? params.recentKeys
-    : params.recentKeys.filter((sk) => {
-        const existing = existingMap.get(sk.keyId);
-        return !existing || !existing.keyHash || existing.status !== sk.status;
-      });
-
-  if (toSync.length > 0) {
-    await batchSyncLicensesCloud(
-      toSync.map((k) => ({
-        keyId: k.keyId,
-        keyHash: k.keyHash,
-        planName: k.planName,
-        durationDays: k.durationDays,
-        maxDevices: k.maxDevices,
-        expiresAtIso: k.expiresAtIso,
-        status: k.status,
-        note: k.note,
-      })),
-      params.uid
+  const runTask = async (): Promise<{ syncedKeys: number; syncedMeta: boolean }> => {
+    const existingMap = new Map(
+      (params.cloudLicenses || []).map((c) => [c.keyId, c])
     );
-  }
 
-  let syncedMeta = false;
-  if (params.licensePublicKeyJwk || params.customerAppUrl || params.backendApiUrl) {
-    await syncSiteBrandingMetaCloud(
-      {
-        customerAppUrl: params.customerAppUrl || undefined,
-        backendApiUrl: params.backendApiUrl || undefined,
-        licensePublicKeyJwk: params.licensePublicKeyJwk || undefined,
-      },
-      params.uid
-    );
-    syncedMeta = true;
-  }
+    const toSync = params.forceAllKeys
+      ? params.recentKeys
+      : params.recentKeys.filter((sk) => {
+          const existing = existingMap.get(sk.keyId);
+          return !existing || !existing.keyHash || existing.status !== sk.status;
+        });
 
-  return { syncedKeys: toSync.length, syncedMeta };
+    if (toSync.length > 0) {
+      await batchSyncLicensesCloud(
+        toSync.map((k) => ({
+          keyId: k.keyId,
+          keyHash: k.keyHash,
+          planName: k.planName,
+          durationDays: k.durationDays,
+          maxDevices: k.maxDevices,
+          expiresAtIso: k.expiresAtIso,
+          status: k.status,
+          note: k.note,
+        })),
+        params.uid
+      );
+    }
+
+    let syncedMeta = false;
+    if (params.licensePublicKeyJwk || params.customerAppUrl || params.backendApiUrl) {
+      await syncSiteBrandingMetaCloud(
+        {
+          customerAppUrl: params.customerAppUrl || undefined,
+          backendApiUrl: params.backendApiUrl || undefined,
+          licensePublicKeyJwk: params.licensePublicKeyJwk || undefined,
+        },
+        params.uid
+      );
+      syncedMeta = true;
+    }
+
+    return { syncedKeys: toSync.length, syncedMeta };
+  };
+
+  const next = syncQueueTail.then(runTask, runTask);
+  syncQueueTail = next.catch(() => undefined);
+  return next;
 }

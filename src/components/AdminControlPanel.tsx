@@ -93,6 +93,7 @@ interface BotStatusResponse {
   licenseSecretConfigured: boolean;
   webhookUrl: string;
   customerAppUrl: string;
+  configuredPublicAppUrl?: string;
   publicBackendUrl?: string;
   licensePublicKeyJwk?: string;
   botUsername?: string;
@@ -161,8 +162,10 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     setRequireLicense(branding.requireLicenseForUsers);
     setBotUsername(branding.telegramBotUsername);
     setViberContacts(branding.viberContacts || []);
-    if (branding.customerAppUrl) {
-      setCustomerUrlInput((prev) => prev || branding.customerAppUrl || '');
+    if (branding.customerAppUrl && !branding.customerAppUrl.includes('.run.app')) {
+      setCustomerUrlInput((prev) =>
+        prev && !prev.includes('.run.app') ? prev : branding.customerAppUrl || ''
+      );
     }
   }, [branding]);
 
@@ -204,9 +207,20 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       if (res.ok) {
         const data = (await res.json()) as BotStatusResponse;
         setBotStatus(data);
-        setCustomerUrlInput(
-          (prev) => prev || data.customerAppUrl || branding.customerAppUrl || window.location.origin
-        );
+        const preferredUrl =
+          (data.configuredPublicAppUrl && !data.configuredPublicAppUrl.includes('.run.app')
+            ? data.configuredPublicAppUrl
+            : '') ||
+          (branding.customerAppUrl && !branding.customerAppUrl.includes('.run.app')
+            ? branding.customerAppUrl
+            : '') ||
+          data.configuredPublicAppUrl ||
+          '';
+        if (preferredUrl) {
+          setCustomerUrlInput((prev) =>
+            prev && !prev.includes('.run.app') ? prev : preferredUrl
+          );
+        }
         void loadCloudDeviceSlots([...data.recentKeys, ...cloudLicenses]);
       } else {
         await loadCloudDeviceSlots(cloudLicenses);
@@ -224,11 +238,16 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       (!isStaticHostedFrontend() && window.location.origin.startsWith('https://')
         ? window.location.origin
         : undefined);
+    const serverConfigured = (botStatus.configuredPublicAppUrl || '').trim().replace(/\/+$/, '');
+    const cloudSaved = (branding.customerAppUrl || '').trim().replace(/\/+$/, '');
+    const customUrl =
+      serverConfigured || (cloudSaved && !cloudSaved.includes('.run.app') ? cloudSaved : undefined);
+
     void syncServerLicenseMetadataToCloud({
       uid: auth.currentUser.uid,
       recentKeys: botStatus.recentKeys,
       cloudLicenses,
-      customerAppUrl: botStatus.customerAppUrl,
+      customerAppUrl: customUrl,
       backendApiUrl: backendUrl,
       licensePublicKeyJwk: botStatus.licensePublicKeyJwk,
     }).catch(() => {
@@ -273,7 +292,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
         uid: auth.currentUser.uid,
         recentKeys: botStatus.recentKeys,
         cloudLicenses,
-        customerAppUrl: botStatus.customerAppUrl,
+        customerAppUrl: botStatus.configuredPublicAppUrl || undefined,
         licensePublicKeyJwk: botStatus.licensePublicKeyJwk,
         forceAllKeys: true,
       });
@@ -816,9 +835,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   ).length;
 
   const activeCustomerUrl = (
-    botStatus?.customerAppUrl ||
-    branding.customerAppUrl ||
+    botStatus?.configuredPublicAppUrl ||
+    (branding.customerAppUrl && !branding.customerAppUrl.includes('.run.app')
+      ? branding.customerAppUrl
+      : '') ||
     customerUrlInput ||
+    botStatus?.customerAppUrl ||
     window.location.origin
   ).replace(/\/+$/, '');
 
@@ -907,7 +929,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             type="url"
             value={customerUrlInput}
             onChange={(e) => setCustomerUrlInput(e.target.value)}
-            placeholder="https://username.github.io/unique-solar-design"
+            placeholder="https://blessing2608.github.io/uniquesolarpro"
             className="flex-1 h-9 px-3 text-xs font-mono border border-slate-300 rounded-md bg-slate-50 focus:bg-white focus:outline-none focus:border-amber-600"
           />
           <button

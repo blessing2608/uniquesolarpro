@@ -497,6 +497,15 @@ export async function syncSiteBrandingMetaCloud(
       return;
     }
 
+    const safeViber: ViberContact[] = (Array.isArray(prev.viberContacts) ? prev.viberContacts : [])
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        label: clampString(typeof item.label === 'string' ? item.label : '', 40),
+        phone: clampString(typeof item.phone === 'string' ? item.phone : '', 32),
+      }))
+      .filter((item) => item.phone.length >= 3)
+      .slice(0, 50);
+
     await setDoc(ref, {
       brandName:
         typeof prev.brandName === 'string' && prev.brandName.trim()
@@ -507,7 +516,7 @@ export async function syncSiteBrandingMetaCloud(
         prev.requireLicenseForUsers !== undefined ? Boolean(prev.requireLicenseForUsers) : true,
       telegramBotUsername:
         typeof prev.telegramBotUsername === 'string' ? clampString(prev.telegramBotUsername, 64) : '',
-      viberContacts: Array.isArray(prev.viberContacts) ? prev.viberContacts.slice(0, 50) : [],
+      viberContacts: safeViber,
       customerAppUrl: nextCustomerUrl,
       backendApiUrl: nextBackendUrl,
       licensePublicKeyJwk: nextPublicKey,
@@ -528,37 +537,53 @@ export async function saveLicenseRecordCloud(
   const path = `licenses/${docId}`;
   const docRef = doc(db, 'licenses', docId);
   try {
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      const updatePayload: Record<string, unknown> = {
-        maxDevices: Math.max(1, Math.min(50, Math.round(record.maxDevices || 1))),
-        status: record.status === 'revoked' ? 'revoked' : 'active',
-        note: clampString(record.note || '', 160),
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(docRef);
+      const nextMax = Math.max(1, Math.min(50, Math.round(record.maxDevices || 1)));
+      const nextStatus = record.status === 'revoked' ? 'revoked' : 'active';
+      const nextNote = clampString(record.note || '', 160);
+      const nextHash = record.keyHash ? clampString(record.keyHash, 64) : undefined;
+
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data();
+        if (
+          existingData.maxDevices === nextMax &&
+          existingData.status === nextStatus &&
+          (existingData.note || '') === nextNote &&
+          (!nextHash || existingData.keyHash === nextHash)
+        ) {
+          return;
+        }
+        const updatePayload: Record<string, unknown> = {
+          maxDevices: nextMax,
+          status: nextStatus,
+          note: nextNote,
+          updatedAt: serverTimestamp(),
+        };
+        if (nextHash) {
+          updatePayload.keyHash = nextHash;
+        }
+        tx.update(docRef, updatePayload);
+        return;
+      }
+
+      const payload: Record<string, unknown> = {
+        keyId: clampString(record.keyId, 64),
+        planName: clampString(record.planName || 'Pro License', 60),
+        durationDays: Math.max(1, Math.min(36500, Math.round(record.durationDays))),
+        maxDevices: nextMax,
+        expiresAtIso: clampString(record.expiresAtIso, 40),
+        status: nextStatus,
+        note: nextNote,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      if (record.keyHash) {
-        updatePayload.keyHash = clampString(record.keyHash, 64);
+      if (nextHash) {
+        payload.keyHash = nextHash;
       }
-      await updateDoc(docRef, updatePayload);
-      return;
-    }
-
-    const payload: Record<string, unknown> = {
-      keyId: clampString(record.keyId, 64),
-      planName: clampString(record.planName, 60),
-      durationDays: Math.max(1, Math.min(36500, Math.round(record.durationDays))),
-      maxDevices: Math.max(1, Math.min(50, Math.round(record.maxDevices || 1))),
-      expiresAtIso: clampString(record.expiresAtIso, 40),
-      status: record.status === 'revoked' ? 'revoked' : 'active',
-      note: clampString(record.note || '', 160),
-      createdBy: uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (record.keyHash) {
-      payload.keyHash = clampString(record.keyHash, 64);
-    }
-    await setDoc(docRef, payload);
+      tx.set(docRef, payload);
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -570,49 +595,68 @@ export async function batchSyncLicensesCloud(
 ): Promise<void> {
   if (records.length === 0) return;
   try {
-    const checks = await Promise.all(
-      records.map(async (rec) => {
-        const docId = sanitizeId(rec.keyId);
-        const snap = await getDoc(doc(db, 'licenses', docId));
-        return { rec, docId, exists: snap.exists() };
-      })
-    );
+    // Deduplicate incoming records by sanitized keyId to prevent duplicate writes in the same transaction
+    const uniqueByDocId = new Map<string, Omit<LicenseRecord, 'createdBy'>>();
+    for (const rec of records) {
+      uniqueByDocId.set(sanitizeId(rec.keyId), rec);
+    }
+    const dedupedRecords = Array.from(uniqueByDocId.entries());
 
-    for (let i = 0; i < checks.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const { rec, docId, exists } of checks.slice(i, i + 400)) {
-        const ref = doc(db, 'licenses', docId);
-        if (exists) {
-          const updatePayload: Record<string, unknown> = {
-            maxDevices: Math.max(1, Math.min(50, Math.round(rec.maxDevices || 1))),
-            status: rec.status === 'revoked' ? 'revoked' : 'active',
-            note: clampString(rec.note || '', 160),
-            updatedAt: serverTimestamp(),
-          };
-          if (rec.keyHash) {
-            updatePayload.keyHash = clampString(rec.keyHash, 64);
+    for (let i = 0; i < dedupedRecords.length; i += 50) {
+      const chunk = dedupedRecords.slice(i, i + 50);
+      await runTransaction(db, async (tx) => {
+        const snaps = await Promise.all(
+          chunk.map(([docId]) => tx.get(doc(db, 'licenses', docId)))
+        );
+
+        chunk.forEach(([docId, rec], idx) => {
+          const ref = doc(db, 'licenses', docId);
+          const snap = snaps[idx];
+          const nextMax = Math.max(1, Math.min(50, Math.round(rec.maxDevices || 1)));
+          const nextStatus = rec.status === 'revoked' ? 'revoked' : 'active';
+          const nextNote = clampString(rec.note || '', 160);
+          const nextHash = rec.keyHash ? clampString(rec.keyHash, 64) : undefined;
+
+          if (snap.exists()) {
+            const existingData = snap.data();
+            if (
+              existingData.maxDevices === nextMax &&
+              existingData.status === nextStatus &&
+              (existingData.note || '') === nextNote &&
+              (!nextHash || existingData.keyHash === nextHash)
+            ) {
+              return;
+            }
+            const updatePayload: Record<string, unknown> = {
+              maxDevices: nextMax,
+              status: nextStatus,
+              note: nextNote,
+              updatedAt: serverTimestamp(),
+            };
+            if (nextHash) {
+              updatePayload.keyHash = nextHash;
+            }
+            tx.update(ref, updatePayload);
+          } else {
+            const payload: Record<string, unknown> = {
+              keyId: clampString(rec.keyId, 64),
+              planName: clampString(rec.planName || 'Pro License', 60),
+              durationDays: Math.max(1, Math.min(36500, Math.round(rec.durationDays))),
+              maxDevices: nextMax,
+              expiresAtIso: clampString(rec.expiresAtIso, 40),
+              status: nextStatus,
+              note: nextNote,
+              createdBy: uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            if (nextHash) {
+              payload.keyHash = nextHash;
+            }
+            tx.set(ref, payload);
           }
-          batch.update(ref, updatePayload);
-        } else {
-          const payload: Record<string, unknown> = {
-            keyId: clampString(rec.keyId, 64),
-            planName: clampString(rec.planName, 60),
-            durationDays: Math.max(1, Math.min(36500, Math.round(rec.durationDays))),
-            maxDevices: Math.max(1, Math.min(50, Math.round(rec.maxDevices || 1))),
-            expiresAtIso: clampString(rec.expiresAtIso, 40),
-            status: rec.status === 'revoked' ? 'revoked' : 'active',
-            note: clampString(rec.note || '', 160),
-            createdBy: uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          if (rec.keyHash) {
-            payload.keyHash = clampString(rec.keyHash, 64);
-          }
-          batch.set(ref, payload);
-        }
-      }
-      await batch.commit();
+        });
+      });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'licenses');

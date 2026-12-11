@@ -1488,6 +1488,7 @@ async function startServer(): Promise<void> {
       licenseSecretConfigured: hasCustomSecret,
       webhookUrl,
       customerAppUrl: getCustomerAppUrl(),
+      configuredPublicAppUrl: configuredPublicUrl,
       publicBackendUrl: appUrl,
       licensePublicKeyJwk: publicJwkString,
       botUsername,
