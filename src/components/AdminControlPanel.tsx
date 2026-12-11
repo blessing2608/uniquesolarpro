@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bell,
   Bot,
   Check,
+  CheckCircle2,
   CloudUpload,
   Copy,
+  Download,
   ExternalLink,
+  FileText,
   ImagePlus,
   KeyRound,
   Laptop,
@@ -15,21 +19,26 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Send,
   Shield,
   ShieldOff,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
   ADMIN_EMAIL,
   clearDeviceSlotsCloud,
+  deleteEquipmentRequestCloud,
   listLicenseSlotsCloud,
+  markEquipmentRequestNotifiedCloud,
   revokeLicenseRecordCloud,
   saveLicenseRecordCloud,
   saveSiteBrandingCloud,
   seedDefaultsToCloud,
   syncSiteBrandingMetaCloud,
+  updateEquipmentRequestStatusCloud,
 } from '../services/cloudSync';
 import {
   createCloudLicensePayload,
@@ -38,6 +47,7 @@ import {
   syncServerLicenseMetadataToCloud,
 } from '../services/licenseVerifier';
 import {
+  EquipmentRequest,
   Language,
   LicenseRecord,
   SiteBranding,
@@ -56,6 +66,7 @@ interface AdminControlPanelProps {
   panelsCount: number;
   invertersCount: number;
   cloudLicenses: LicenseRecord[];
+  equipmentRequests: EquipmentRequest[];
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -68,13 +79,27 @@ interface BoundDeviceInfo {
   lastSeenIso: string;
 }
 
+interface AuthorizedBotChatInfo {
+  chatId: string;
+  username?: string;
+  displayName: string;
+  addedAtIso: string;
+  addedVia: string;
+}
+
 interface BotStatusResponse {
   telegramBotConfigured: boolean;
   telegramAdminConfigured: boolean;
   licenseSecretConfigured: boolean;
   webhookUrl: string;
   customerAppUrl: string;
+  publicBackendUrl?: string;
   licensePublicKeyJwk?: string;
+  botUsername?: string;
+  botInviteToken?: string;
+  botInviteLink?: string;
+  openBotLinkGenMode?: boolean;
+  authorizedBotChats?: AuthorizedBotChatInfo[];
   recentKeys: Array<{
     keyCode: string;
     keyId: string;
@@ -100,6 +125,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   panelsCount,
   invertersCount,
   cloudLicenses,
+  equipmentRequests,
   onSignIn,
   onSignOut,
   onToast,
@@ -193,11 +219,17 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   // Auto-sync whenever botStatus or cloudLicenses updates
   useEffect(() => {
     if (!isAdmin || !auth.currentUser || !botStatus) return;
+    const backendUrl =
+      botStatus.publicBackendUrl ||
+      (!isStaticHostedFrontend() && window.location.origin.startsWith('https://')
+        ? window.location.origin
+        : undefined);
     void syncServerLicenseMetadataToCloud({
       uid: auth.currentUser.uid,
       recentKeys: botStatus.recentKeys,
       cloudLicenses,
       customerAppUrl: botStatus.customerAppUrl,
+      backendApiUrl: backendUrl,
       licensePublicKeyJwk: botStatus.licensePublicKeyJwk,
     }).catch(() => {
       // Non-blocking auto-sync
@@ -551,6 +583,124 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     setTimeout(() => setCopiedId(null), 1800);
   };
 
+  const handleUpdateBotAccess = async (patch: {
+    openBotLinkGenMode?: boolean;
+    rotateInvite?: boolean;
+    removeChatId?: string;
+  }) => {
+    if (!auth.currentUser || isStaticHostOnly) return;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(resolveApiUrl('/api/admin/bot-access'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        await loadBotStatus();
+        if (patch.rotateInvite) {
+          onToast(
+            lang === 'my'
+              ? 'Bot Generator Link အသစ် ပြောင်းလဲပြီးပါပြီ။'
+              : 'Rotated multi-account Bot Generator Link.'
+          );
+        } else if (typeof patch.openBotLinkGenMode === 'boolean') {
+          onToast(
+            patch.openBotLinkGenMode
+              ? lang === 'my'
+                ? 'Open Bot Mode ဖွင့်လိုက်ပါပြီ (မည်သည့် Telegram acc မဆို /gen နိုင်ပါပြီ)။'
+                : 'Open Bot Mode enabled (any Telegram account can generate keys).'
+              : lang === 'my'
+                ? 'Invite-Link Mode သို့ ပြန်ပြောင်းလိုက်ပါပြီ။'
+                : 'Switched back to Bot Invite-Link access mode.'
+          );
+        } else if (patch.removeChatId) {
+          onToast(lang === 'my' ? 'Telegram account ကို ဖယ်ရှားပြီးပါပြီ။' : 'Removed Telegram account.');
+        }
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to update bot access.');
+    }
+  };
+
+  const handleToggleRequestStatus = async (req: EquipmentRequest) => {
+    const nextStatus = req.status === 'pending' ? 'completed' : 'pending';
+    await updateEquipmentRequestStatusCloud(req.id, nextStatus);
+    onToast(
+      nextStatus === 'completed'
+        ? lang === 'my'
+          ? 'ထည့်သွင်းပြီးအဖြစ် မှတ်သားပြီးပါပြီ။'
+          : 'Marked request as completed.'
+        : lang === 'my'
+          ? 'Pending သို့ ပြန်ပြောင်းပြီးပါပြီ။'
+          : 'Reopened request.'
+    );
+  };
+
+  const handleResendRequestTelegram = async (req: EquipmentRequest) => {
+    if (!auth.currentUser || isStaticHostOnly) return;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(resolveApiUrl('/api/admin/requests/notify-telegram'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          requestId: `manual_${req.id}_${Date.now()}`,
+          requestType: req.requestType,
+          brandModel: req.brandModel,
+          messageText: req.messageText,
+          customerName: req.customerName,
+          licenseKeyId: req.licenseKeyId,
+          planName: req.planName,
+          deviceLabel: req.deviceLabel,
+          attachmentName: req.attachmentName,
+          attachmentMime: req.attachmentMime,
+          attachmentDataUrl: req.attachmentDataUrl,
+        }),
+      });
+      if (res.ok) {
+        if (!req.notifiedTelegram) {
+          await markEquipmentRequestNotifiedCloud(req.id);
+        }
+        onToast(
+          lang === 'my'
+            ? 'Telegram Bot ထံသို့ Notification ထပ်မံပေးပို့ပြီးပါပြီ။'
+            : 'Sent notification to Telegram Bot.'
+        );
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to send Telegram alert.');
+    }
+  };
+
+  const handleDownloadRequestAttachment = (req: EquipmentRequest) => {
+    const match = req.attachmentDataUrl.match(
+      /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/
+    );
+    if (!match) return;
+    const mime = match[1];
+    const binary = window.atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = req.attachmentName || (mime === 'application/pdf' ? 'datasheet.pdf' : 'datasheet.jpg');
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
   if (!user) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
@@ -798,6 +948,183 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             </li>
           </ol>
         </div>
+      </section>
+
+      {/* Customer Requests Notification Inbox */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="relative">
+              <Bell className="w-5 h-5 text-amber-600" />
+              {equipmentRequests.some((r) => r.status === 'pending') && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white" />
+              )}
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                {lang === 'my'
+                  ? `Customer Brand / PDF / ဓာတ်ပုံ တောင်းဆိုချက်များ (${equipmentRequests.filter((r) => r.status === 'pending').length} ခုအသစ်)`
+                  : `Customer Brand & Datasheet Requests (${equipmentRequests.filter((r) => r.status === 'pending').length} Pending)`}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {lang === 'my'
+                  ? 'License ဝယ်ထားသူများမှ ပို့လာသော PDF၊ ဓာတ်ပုံ နှင့် Brand စာရင်းများကို ကြည့်ရှုပြီး Cloud Catalog ထဲ ထည့်သွင်းပေးနိုင်ပါသည်။'
+                  : 'Review PDFs, nameplate photos, and typed requests submitted by licensed customers.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {equipmentRequests.length === 0 ? (
+          <div className="p-4 rounded-lg border border-dashed border-slate-200 text-xs text-slate-500 text-center">
+            {lang === 'my'
+              ? 'Customer များမှ Brand / Datasheet တောင်းဆိုချက် မရှိသေးပါ။'
+              : 'No customer equipment requests yet.'}
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-[420px] overflow-y-auto">
+            {equipmentRequests.map((req) => (
+              <div
+                key={req.id}
+                className={`p-4 flex flex-col md:flex-row md:items-start justify-between gap-4 text-xs ${
+                  req.status === 'pending' ? 'bg-amber-50/40' : 'bg-white opacity-80'
+                }`}
+              >
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                        req.status === 'pending'
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                          : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      }`}
+                    >
+                      {req.status === 'pending'
+                        ? lang === 'my'
+                          ? 'အသစ် (Pending)'
+                          : 'PENDING'
+                        : lang === 'my'
+                          ? 'ပြီးစီး (Done)'
+                          : 'DONE'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                      {req.requestType === 'inverter'
+                        ? 'Inverter'
+                        : req.requestType === 'other'
+                          ? 'Both / Other'
+                          : 'Solar Panel'}
+                    </span>
+                    <span className="font-bold text-slate-900 text-sm">{req.brandModel}</span>
+                    {req.createdAtIso && (
+                      <span className="text-slate-400 font-mono text-[11px]">
+                        {req.createdAtIso.slice(0, 16).replace('T', ' ')}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    {req.customerName && (
+                      <span>
+                        Customer: <strong className="text-slate-800">{req.customerName}</strong>
+                      </span>
+                    )}
+                    {req.licenseKeyId && (
+                      <span>
+                        Key: <code className="font-mono text-slate-800">{req.licenseKeyId}</code>
+                        {req.planName ? ` (${req.planName})` : ''}
+                      </span>
+                    )}
+                    <span>Device: {req.deviceLabel}</span>
+                    <span
+                      className={
+                        req.notifiedTelegram ? 'text-emerald-700 font-medium' : 'text-amber-700'
+                      }
+                    >
+                      {req.notifiedTelegram ? 'Telegram Notified' : 'Cloud Saved'}
+                    </span>
+                  </div>
+
+                  {req.messageText && (
+                    <p className="text-slate-800 bg-white border border-slate-200 rounded-md p-2.5 whitespace-pre-wrap">
+                      {req.messageText}
+                    </p>
+                  )}
+
+                  {req.attachmentDataUrl && req.attachmentMime && (
+                    <div className="pt-1 flex flex-wrap items-center gap-3">
+                      {req.attachmentMime === 'application/pdf' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadRequestAttachment(req)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-200 bg-red-50 text-red-900 font-medium hover:bg-red-100"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-red-600" />
+                          <span>{req.attachmentName || 'datasheet.pdf'}</span>
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                      ) : /^data:image\/(jpeg|png|webp);base64,/.test(req.attachmentDataUrl) ? (
+                        <div className="flex items-center gap-2.5">
+                          <img
+                            src={req.attachmentDataUrl}
+                            alt={req.attachmentName || req.brandModel}
+                            className="h-20 w-28 object-cover rounded border border-slate-200 bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadRequestAttachment(req)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            {req.attachmentName || 'Download Photo'}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex md:flex-col items-center md:items-end gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleRequestStatus(req)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border font-medium whitespace-nowrap ${
+                      req.status === 'pending'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {req.status === 'pending'
+                      ? lang === 'my'
+                        ? 'ထည့်ပြီး (Done)'
+                        : 'Mark Done'
+                      : lang === 'my'
+                        ? 'Reopen'
+                        : 'Reopen'}
+                  </button>
+                  {!isStaticHostOnly && (
+                    <button
+                      type="button"
+                      onClick={() => handleResendRequestTelegram(req)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 whitespace-nowrap"
+                    >
+                      <Send className="w-3 h-3" />
+                      {lang === 'my' ? 'Bot ထံပို့' : 'Send to Bot'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void deleteEquipmentRequestCloud(req.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 bg-white text-red-700 hover:bg-red-50 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    {lang === 'my' ? 'ဖျက်မည်' : 'Delete'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1064,17 +1391,146 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           </div>
 
           {botStatus?.telegramBotConfigured && (
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs">
-              <span className="text-sky-900 break-all">
-                Webhook URL: <code className="font-mono">{botStatus.webhookUrl || 'APP_URL needed'}</code>
-              </span>
-              <button
-                type="button"
-                onClick={handleRegisterWebhook}
-                className="px-3 py-1.5 font-medium bg-sky-700 text-white rounded-md hover:bg-sky-800 whitespace-nowrap shrink-0"
-              >
-                Register Telegram Webhook
-              </button>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs">
+                <span className="text-sky-900 break-all">
+                  Webhook URL: <code className="font-mono">{botStatus.webhookUrl || 'APP_URL needed'}</code>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRegisterWebhook}
+                  className="px-3 py-1.5 font-medium bg-sky-700 text-white rounded-md hover:bg-sky-800 whitespace-nowrap shrink-0"
+                >
+                  Register Telegram Webhook
+                </button>
+              </div>
+
+              {/* Multi-Account Telegram Bot Generator Link Card */}
+              {(() => {
+                const resolvedUsername =
+                  botStatus.botUsername || branding.telegramBotUsername.replace(/^@/, '');
+                const computedInviteLink =
+                  botStatus.botInviteLink ||
+                  (resolvedUsername && botStatus.botInviteToken
+                    ? `https://t.me/${resolvedUsername}?start=gen_${botStatus.botInviteToken}`
+                    : '');
+                return (
+                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <Users className="w-4 h-4 text-sky-600" />
+                        <span>
+                          {lang === 'my'
+                            ? 'ကြိုက်တဲ့ Telegram Account မှ /gen လုပ်နိုင်မည့် Bot Link'
+                            : 'Multi-Account Telegram Bot Generator Link'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBotAccess({ rotateInvite: true })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-300 bg-white rounded hover:bg-slate-100"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {lang === 'my' ? 'Link အသစ်ပြောင်း' : 'Rotate Link'}
+                      </button>
+                    </div>
+
+                    <p className="text-[11px] text-slate-600">
+                      {lang === 'my'
+                        ? 'အောက်ပါ Bot Link ကို ကြိုက်တဲ့ Telegram Account မှ နှိပ်ဖွင့်ပြီး Start နှိပ်လိုက်တာနဲ့ 30-Day / 90-Day / Lifetime Key များ တိုက်ရိုက်ထုတ်ယူနိုင်ပါမည်။'
+                        : 'Open this Bot Link from any Telegram account and tap Start to unlock one-tap license key generation on that account.'}
+                    </p>
+
+                    {computedInviteLink ? (
+                      <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-md p-2">
+                        <code className="font-mono text-[11px] text-slate-800 break-all flex-1">
+                          {computedInviteLink}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => copyText(computedInviteLink, 'bot-invite-link')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 shrink-0"
+                        >
+                          {copiedId === 'bot-invite-link' ? (
+                            <Check className="w-3 h-3" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          {lang === 'my' ? 'Bot Link ကူးရန်' : 'Copy Bot Link'}
+                        </button>
+                        <a
+                          href={computedInviteLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-300 rounded text-slate-800 hover:bg-slate-50 shrink-0"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          Open
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+                        {lang === 'my'
+                          ? 'Telegram Bot Username ကို ဘယ်ဘက်တွင် ထည့်သိမ်းပါ (သို့) Telegram Admin Chat တွင် /botlink ဟုရိုက်ပို့၍ Link ယူနိုင်ပါသည်။'
+                          : 'Set Telegram Bot Username on the left or send /botlink in your Admin Telegram chat.'}
+                      </div>
+                    )}
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded border border-slate-200 bg-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(botStatus.openBotLinkGenMode)}
+                        onChange={(e) =>
+                          handleUpdateBotAccess({ openBotLinkGenMode: e.target.checked })
+                        }
+                        className="mt-0.5"
+                      />
+                      <div className="text-[11px]">
+                        <div className="font-semibold text-slate-900">
+                          {lang === 'my'
+                            ? 'Open Bot Mode: Invite Parameter မပါဘဲ ရိုးရိုး Bot Link မှပါ မည်သည့် Account မဆို Key ထုတ်ခွင့်ပြုမည်'
+                            : 'Open Bot Mode: Allow any Telegram account opening the plain Bot Link to generate keys'}
+                        </div>
+                        <div className="text-slate-500 mt-0.5">
+                          {lang === 'my'
+                            ? 'ပိတ်ထားပါက အပေါ်က Bot Link မှ ဝင်ထားသော Account များနှင့် Admin သာ Key ထုတ်နိုင်ပါမည် (ပိုမိုလုံခြုံပါသည်)။'
+                            : 'Recommended OFF so only Admin and accounts opened via your Bot Invite Link above can generate keys.'}
+                        </div>
+                      </div>
+                    </label>
+
+                    {(botStatus.authorizedBotChats?.length || 0) > 0 && (
+                      <div className="space-y-1 pt-1">
+                        <div className="text-[11px] font-semibold text-slate-700">
+                          {lang === 'my'
+                            ? `Bot Link မှ ခွင့်ပြုထားပြီးသော Account များ (${botStatus.authorizedBotChats?.length})`
+                            : `Authorized Bot Accounts (${botStatus.authorizedBotChats?.length})`}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {botStatus.authorizedBotChats?.map((acc) => (
+                            <span
+                              key={acc.chatId}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-700"
+                            >
+                              <span>{acc.displayName}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateBotAccess({ removeChatId: acc.chatId })
+                                }
+                                title="Remove access"
+                                className="text-red-600 hover:text-red-800 font-bold"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

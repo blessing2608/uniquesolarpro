@@ -135,8 +135,29 @@ export interface SiteBranding {
   telegramBotUsername: string;
   viberContacts: ViberContact[];
   customerAppUrl?: string;
+  backendApiUrl?: string;
   licensePublicKeyJwk?: string;
   updatedAt?: string;
+}
+
+export type EquipmentRequestType = 'solar_panel' | 'inverter' | 'other';
+
+export interface EquipmentRequest {
+  id: string;
+  requestType: EquipmentRequestType;
+  brandModel: string;
+  messageText: string;
+  customerName: string;
+  licenseKeyId: string;
+  planName: string;
+  deviceId: string;
+  deviceLabel: string;
+  attachmentName: string;
+  attachmentMime: '' | 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+  attachmentDataUrl: string;
+  status: 'pending' | 'completed';
+  notifiedTelegram: boolean;
+  createdAtIso: string;
 }
 
 export interface LicenseRecord {

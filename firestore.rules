@@ -128,7 +128,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'brandName', 'logoDataUrl', 'requireLicenseForUsers',
-        'telegramBotUsername', 'viberContacts', 'customerAppUrl', 'licensePublicKeyJwk',
+        'telegramBotUsername', 'viberContacts', 'customerAppUrl', 'backendApiUrl', 'licensePublicKeyJwk',
         'isPublic', 'updatedBy', 'updatedAt'
       ])
       && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
@@ -150,6 +150,7 @@ service cloud.firestore {
         ))
       ))
       && (!('customerAppUrl' in data) || (data.customerAppUrl is string && data.customerAppUrl.size() <= 300))
+      && (!('backendApiUrl' in data) || (data.backendApiUrl is string && data.backendApiUrl.size() <= 300))
       && (!('licensePublicKeyJwk' in data) || (data.licensePublicKeyJwk is string && data.licensePublicKeyJwk.size() <= 300))
       && data.isPublic is bool
       && data.updatedBy is string && data.updatedBy == request.auth.uid
@@ -201,6 +202,54 @@ service cloud.firestore {
       && data.keys().hasOnly(['email', 'createdAt'])
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
       && data.createdAt == request.time;
+    }
+
+    function isValidEquipmentRequest(data) {
+      return data.keys().hasAll([
+        'requestType', 'brandModel', 'messageText', 'customerName',
+        'licenseKeyId', 'planName', 'deviceId', 'deviceLabel',
+        'attachmentName', 'attachmentMime', 'attachmentDataUrl',
+        'status', 'notifiedTelegram', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'requestType', 'brandModel', 'messageText', 'customerName',
+        'licenseKeyId', 'planName', 'deviceId', 'deviceLabel',
+        'attachmentName', 'attachmentMime', 'attachmentDataUrl',
+        'status', 'notifiedTelegram', 'createdAt', 'updatedAt'
+      ])
+      && data.requestType in ['solar_panel', 'inverter', 'other']
+      && data.brandModel is string && data.brandModel.size() >= 1 && data.brandModel.size() <= 120
+      && data.messageText is string && data.messageText.size() <= 1200
+      && data.customerName is string && data.customerName.size() <= 80
+      && data.licenseKeyId is string && data.licenseKeyId.size() <= 64
+      && data.planName is string && data.planName.size() <= 60
+      && data.deviceId is string && data.deviceId.size() >= 4 && data.deviceId.size() <= 80 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80
+      && data.attachmentName is string && data.attachmentName.size() <= 120
+      && data.attachmentMime in ['', 'image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+      && data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 750000
+      && (
+        (data.attachmentMime == '' && data.attachmentDataUrl == '')
+        || (data.attachmentMime != '' && data.attachmentDataUrl.matches('^data:(image/(jpeg|png|webp)|application/pdf);base64,[A-Za-z0-9+/=]+$'))
+      )
+      && data.status in ['pending', 'completed']
+      && data.notifiedTelegram is bool
+      && data.updatedAt == request.time;
+    }
+
+    function canSubmitEquipmentRequest(data) {
+      return isAdmin() || (
+        data.licenseKeyId.size() >= 4
+        && isValidId(data.licenseKeyId)
+        && (
+          (exists(/databases/$(database)/documents/licenses/$(data.licenseKeyId))
+            && get(/databases/$(database)/documents/licenses/$(data.licenseKeyId)).data.status == 'active')
+          || exists(/databases/$(database)/documents/licenseClaims/$(data.licenseKeyId)/slots/1)
+        )
+      ) || (
+        exists(/databases/$(database)/documents/siteSettings/branding)
+        && get(/databases/$(database)/documents/siteSettings/branding).data.requireLicenseForUsers == false
+      );
     }
 
     // Connection validation document
@@ -278,6 +327,24 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['deviceLabel', 'lastSeenAt'])
         ));
       allow delete: if isAdmin() && isValidId(licenseId) && isValidSlotNum(slotNum);
+    }
+
+    // Customer equipment / datasheet requests (verified license holders create; Admin-only read/manage)
+    match /equipmentRequests/{requestId} {
+      allow get: if isAdmin() && isValidId(requestId);
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId)
+        && isValidEquipmentRequest(incoming())
+        && incoming().status == 'pending'
+        && incoming().notifiedTelegram == false
+        && incoming().createdAt == request.time
+        && canSubmitEquipmentRequest(incoming());
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidEquipmentRequest(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notifiedTelegram', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(requestId);
     }
 
     // Delegated admins

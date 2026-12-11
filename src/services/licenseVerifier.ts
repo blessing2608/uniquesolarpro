@@ -564,6 +564,7 @@ export async function syncServerLicenseMetadataToCloud(params: {
   recentKeys: ServerKeySyncItem[];
   cloudLicenses?: Array<{ keyId: string; keyHash?: string; status: 'active' | 'revoked' }>;
   customerAppUrl?: string;
+  backendApiUrl?: string;
   licensePublicKeyJwk?: string;
   forceAllKeys?: boolean;
 }): Promise<{ syncedKeys: number; syncedMeta: boolean }> {
@@ -595,10 +596,11 @@ export async function syncServerLicenseMetadataToCloud(params: {
   }
 
   let syncedMeta = false;
-  if (params.licensePublicKeyJwk || params.customerAppUrl) {
+  if (params.licensePublicKeyJwk || params.customerAppUrl || params.backendApiUrl) {
     await syncSiteBrandingMetaCloud(
       {
         customerAppUrl: params.customerAppUrl || undefined,
+        backendApiUrl: params.backendApiUrl || undefined,
         licensePublicKeyJwk: params.licensePublicKeyJwk || undefined,
       },
       params.uid

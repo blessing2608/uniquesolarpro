@@ -17,6 +17,8 @@ import {
 import { DEFAULT_INVERTERS, DEFAULT_SOLAR_PANELS } from '../data/defaults';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  EquipmentRequest,
+  EquipmentRequestType,
   Inverter,
   LicenseRecord,
   SiteBranding,
@@ -240,6 +242,7 @@ export function subscribeSiteBranding(
           typeof data.telegramBotUsername === 'string' ? data.telegramBotUsername : '',
         viberContacts,
         customerAppUrl: typeof data.customerAppUrl === 'string' ? data.customerAppUrl : '',
+        backendApiUrl: typeof data.backendApiUrl === 'string' ? data.backendApiUrl : '',
         licensePublicKeyJwk:
           typeof data.licensePublicKeyJwk === 'string' ? data.licensePublicKeyJwk : '',
       });
@@ -442,6 +445,9 @@ export async function saveSiteBrandingCloud(
     if (settings.customerAppUrl !== undefined) {
       payload.customerAppUrl = clampString(settings.customerAppUrl, 300);
     }
+    if (settings.backendApiUrl !== undefined) {
+      payload.backendApiUrl = clampString(settings.backendApiUrl, 300);
+    }
     if (settings.licensePublicKeyJwk !== undefined) {
       payload.licensePublicKeyJwk = clampString(settings.licensePublicKeyJwk, 300);
     }
@@ -453,7 +459,7 @@ export async function saveSiteBrandingCloud(
 }
 
 export async function syncSiteBrandingMetaCloud(
-  patch: { customerAppUrl?: string; licensePublicKeyJwk?: string },
+  patch: { customerAppUrl?: string; backendApiUrl?: string; licensePublicKeyJwk?: string },
   uid: string
 ): Promise<void> {
   const path = 'siteSettings/branding';
@@ -468,6 +474,12 @@ export async function syncSiteBrandingMetaCloud(
         : typeof prev.customerAppUrl === 'string'
           ? clampString(prev.customerAppUrl, 300)
           : '';
+    const nextBackendUrl =
+      patch.backendApiUrl !== undefined
+        ? clampString(patch.backendApiUrl, 300)
+        : typeof prev.backendApiUrl === 'string'
+          ? clampString(prev.backendApiUrl, 300)
+          : '';
     const nextPublicKey =
       patch.licensePublicKeyJwk !== undefined
         ? clampString(patch.licensePublicKeyJwk, 300)
@@ -479,6 +491,7 @@ export async function syncSiteBrandingMetaCloud(
     if (
       snap.exists() &&
       prev.customerAppUrl === nextCustomerUrl &&
+      prev.backendApiUrl === nextBackendUrl &&
       prev.licensePublicKeyJwk === nextPublicKey
     ) {
       return;
@@ -496,6 +509,7 @@ export async function syncSiteBrandingMetaCloud(
         typeof prev.telegramBotUsername === 'string' ? clampString(prev.telegramBotUsername, 64) : '',
       viberContacts: Array.isArray(prev.viberContacts) ? prev.viberContacts.slice(0, 50) : [],
       customerAppUrl: nextCustomerUrl,
+      backendApiUrl: nextBackendUrl,
       licensePublicKeyJwk: nextPublicKey,
       isPublic: true,
       updatedBy: uid,
@@ -890,5 +904,148 @@ export async function clearDeviceSlotsCloud(keyId: string): Promise<void> {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `licenses/${docId}/slots`);
+  }
+}
+
+export async function submitEquipmentRequestCloud(input: {
+  requestType: EquipmentRequestType;
+  brandModel: string;
+  messageText: string;
+  customerName: string;
+  licenseKeyId: string;
+  planName: string;
+  deviceId: string;
+  deviceLabel: string;
+  attachmentName: string;
+  attachmentMime: '' | 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+  attachmentDataUrl: string;
+}): Promise<string> {
+  const randHex = Array.from(window.crypto.getRandomValues(new Uint8Array(4)))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+  const requestId = sanitizeId(`REQ_${Date.now()}_${randHex}`);
+  const path = `equipmentRequests/${requestId}`;
+
+  const cleanDeviceId = input.deviceId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'USD_DEV';
+  const cleanMime = input.attachmentMime || '';
+  const cleanDataUrl = cleanMime ? input.attachmentDataUrl.slice(0, 750000) : '';
+
+  try {
+    await setDoc(doc(db, 'equipmentRequests', requestId), {
+      requestType: input.requestType,
+      brandModel: clampString(input.brandModel || 'Brand Request', 120),
+      messageText: clampString(input.messageText || '', 1200),
+      customerName: clampString(input.customerName || '', 80),
+      licenseKeyId: clampString(input.licenseKeyId || '', 64),
+      planName: clampString(input.planName || '', 60),
+      deviceId: cleanDeviceId,
+      deviceLabel: clampString(input.deviceLabel || 'Web Browser', 80),
+      attachmentName: cleanMime ? clampString(input.attachmentName || 'datasheet', 120) : '',
+      attachmentMime: cleanMime,
+      attachmentDataUrl: cleanDataUrl,
+      status: 'pending',
+      notifiedTelegram: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return requestId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeEquipmentRequests(
+  isAdmin: boolean,
+  onData: (requests: EquipmentRequest[]) => void
+): () => void {
+  if (!isAdmin) return () => {};
+  const path = 'equipmentRequests';
+  const q = query(collection(db, path), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: EquipmentRequest[] = snap.docs.map((d) => {
+        const data = d.data();
+        const createdTs = data.createdAt as { toDate?: () => Date } | undefined;
+        const createdAtIso =
+          createdTs && typeof createdTs.toDate === 'function'
+            ? createdTs.toDate().toISOString()
+            : '';
+        const mime =
+          data.attachmentMime === 'image/jpeg' ||
+          data.attachmentMime === 'image/png' ||
+          data.attachmentMime === 'image/webp' ||
+          data.attachmentMime === 'application/pdf'
+            ? data.attachmentMime
+            : '';
+        return {
+          id: d.id,
+          requestType:
+            data.requestType === 'inverter'
+              ? 'inverter'
+              : data.requestType === 'other'
+                ? 'other'
+                : 'solar_panel',
+          brandModel: String(data.brandModel || ''),
+          messageText: String(data.messageText || ''),
+          customerName: String(data.customerName || ''),
+          licenseKeyId: String(data.licenseKeyId || ''),
+          planName: String(data.planName || ''),
+          deviceId: String(data.deviceId || ''),
+          deviceLabel: String(data.deviceLabel || ''),
+          attachmentName: String(data.attachmentName || ''),
+          attachmentMime: mime,
+          attachmentDataUrl: typeof data.attachmentDataUrl === 'string' ? data.attachmentDataUrl : '',
+          status: data.status === 'completed' ? 'completed' : 'pending',
+          notifiedTelegram: Boolean(data.notifiedTelegram),
+          createdAtIso,
+        };
+      });
+      list.sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || ''));
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function updateEquipmentRequestStatusCloud(
+  requestId: string,
+  status: 'pending' | 'completed'
+): Promise<void> {
+  const docId = sanitizeId(requestId);
+  const path = `equipmentRequests/${docId}`;
+  try {
+    await updateDoc(doc(db, 'equipmentRequests', docId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markEquipmentRequestNotifiedCloud(requestId: string): Promise<void> {
+  const docId = sanitizeId(requestId);
+  const path = `equipmentRequests/${docId}`;
+  try {
+    await updateDoc(doc(db, 'equipmentRequests', docId), {
+      notifiedTelegram: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteEquipmentRequestCloud(requestId: string): Promise<void> {
+  const docId = sanitizeId(requestId);
+  const path = `equipmentRequests/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'equipmentRequests', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

@@ -109,6 +109,11 @@
           "maxLength": 300,
           "description": "Public customer URL (e.g. GitHub Pages URL) synced for Telegram Bot links."
         },
+        "backendApiUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Public backend URL for optional cross-origin Telegram webhook/notification bridge."
+        },
         "licensePublicKeyJwk": {
           "type": "string",
           "maxLength": 300,
@@ -168,6 +173,48 @@
       },
       "required": ["deviceId", "deviceLabel", "boundAtIso", "lastSeenAt"]
     },
+    "EquipmentRequest": {
+      "title": "EquipmentRequest",
+      "description": "Licensed customer request for adding a missing Solar Panel or Inverter brand/model with optional PDF datasheet or photo.",
+      "type": "object",
+      "properties": {
+        "requestType": { "type": "string", "enum": ["solar_panel", "inverter", "other"] },
+        "brandModel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "messageText": { "type": "string", "maxLength": 1200 },
+        "customerName": { "type": "string", "maxLength": 80 },
+        "licenseKeyId": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 60 },
+        "deviceId": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "deviceLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "attachmentName": { "type": "string", "maxLength": 120 },
+        "attachmentMime": {
+          "type": "string",
+          "enum": ["", "image/jpeg", "image/png", "image/webp", "application/pdf"]
+        },
+        "attachmentDataUrl": { "type": "string", "maxLength": 750000 },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "notifiedTelegram": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestType",
+        "brandModel",
+        "messageText",
+        "customerName",
+        "licenseKeyId",
+        "planName",
+        "deviceId",
+        "deviceLabel",
+        "attachmentName",
+        "attachmentMime",
+        "attachmentDataUrl",
+        "status",
+        "notifiedTelegram",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Authorized administrator document keyed by Firebase Auth UID.",
@@ -203,6 +250,10 @@
     "/licenseClaims/{licenseId}/slots/{slotNum}": {
       "schema": { "$ref": "#/entities/LicenseDeviceSlot" },
       "description": "Pre-sync device claim slots (1..maxDevices) locking 1-Click ECDSA keys to their activated device before Admin ledger sync."
+    },
+    "/equipmentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/EquipmentRequest" },
+      "description": "Customer brand/datasheet requests readable and manageable strictly by admins."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },

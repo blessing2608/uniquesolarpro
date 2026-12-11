@@ -5,11 +5,13 @@ import {
   FileSpreadsheet,
   Languages,
   LogIn,
+  MessageSquarePlus,
   Shield,
   Sun,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { AdminControlPanel } from './components/AdminControlPanel';
+import { CustomerRequestModal } from './components/CustomerRequestModal';
 import { DatabaseManager } from './components/DatabaseManager';
 import { EngineeringGuide } from './components/EngineeringGuide';
 import { LicenseGate } from './components/LicenseGate';
@@ -28,8 +30,10 @@ import {
   batchUploadSolarPanelsCloud,
   deleteInverterCloud,
   deleteSolarPanelCloud,
+  markEquipmentRequestNotifiedCloud,
   seedDefaultsToCloud,
   subscribeAdminLicenses,
+  subscribeEquipmentRequests,
   subscribeInverters,
   subscribeSiteBranding,
   subscribeSolarPanels,
@@ -44,6 +48,7 @@ import {
 } from './services/licenseVerifier';
 import {
   ActivatedLicense,
+  EquipmentRequest,
   Inverter,
   Language,
   LicenseLockNotice,
@@ -95,6 +100,8 @@ export default function App() {
   const [cloudInverters, setCloudInverters] = useState<Inverter[]>([]);
   const [branding, setBranding] = useState<SiteBranding>(DEFAULT_BRANDING);
   const [cloudLicenses, setCloudLicenses] = useState<LicenseRecord[]>([]);
+  const [equipmentRequests, setEquipmentRequests] = useState<EquipmentRequest[]>([]);
+  const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [hasLoadedCloud, setHasLoadedCloud] = useState(false);
   const [brandingLoaded, setBrandingLoaded] = useState(false);
 
@@ -190,14 +197,70 @@ export default function App() {
     };
   }, []);
 
-  // Real-time license ledger for Admin
+  // Real-time license ledger & customer brand requests for Admin
   useEffect(() => {
     if (!authReady || !isAdmin) {
       setCloudLicenses([]);
+      setEquipmentRequests([]);
       return;
     }
-    return subscribeAdminLicenses(isAdmin, setCloudLicenses);
+    const unsubLic = subscribeAdminLicenses(isAdmin, setCloudLicenses);
+    const unsubReq = subscribeEquipmentRequests(isAdmin, setEquipmentRequests);
+    return () => {
+      unsubLic();
+      unsubReq();
+    };
   }, [authReady, isAdmin]);
+
+  // Automatically forward un-notified Firestore customer requests to Telegram Admin Bot
+  useEffect(() => {
+    if (!authReady || !isAdmin || !user) return;
+    if (isStaticHostedFrontend() && !import.meta.env.VITE_API_BASE_URL) return;
+    const unnotified = equipmentRequests.filter((r) => !r.notifiedTelegram);
+    if (unnotified.length === 0) return;
+
+    let cancelled = false;
+    const pushAlerts = async () => {
+      try {
+        const token = await user.getIdToken();
+        for (const req of unnotified.slice(0, 10)) {
+          if (cancelled) return;
+          const res = await fetch(resolveApiUrl('/api/admin/requests/notify-telegram'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              requestId: req.id,
+              requestType: req.requestType,
+              brandModel: req.brandModel,
+              messageText: req.messageText,
+              customerName: req.customerName,
+              licenseKeyId: req.licenseKeyId,
+              planName: req.planName,
+              deviceLabel: req.deviceLabel,
+              attachmentName: req.attachmentName,
+              attachmentMime: req.attachmentMime,
+              attachmentDataUrl: req.attachmentDataUrl,
+            }),
+          });
+          if (res.ok && !cancelled) {
+            const payload = (await res.json()) as { sent?: boolean };
+            if (payload.sent) {
+              await markEquipmentRequestNotifiedCloud(req.id);
+            }
+          }
+        }
+      } catch {
+        // Non-blocking retry on next snapshot/focus
+      }
+    };
+    void pushAlerts();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, isAdmin, user?.uid, equipmentRequests]);
 
   // Background auto-sync of Telegram/server keys & ECDSA public key to Cloud Firestore whenever Admin opens AI Studio
   useEffect(() => {
@@ -214,6 +277,7 @@ export default function App() {
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
           customerAppUrl?: string;
+          publicBackendUrl?: string;
           licensePublicKeyJwk?: string;
           recentKeys?: Array<{
             keyId: string;
@@ -227,11 +291,15 @@ export default function App() {
           }>;
         };
         if (cancelled) return;
+        const backendApiUrl =
+          data.publicBackendUrl ||
+          (window.location.origin.startsWith('https://') ? window.location.origin : undefined);
         await syncServerLicenseMetadataToCloud({
           uid: user.uid,
           recentKeys: data.recentKeys || [],
           cloudLicenses,
           customerAppUrl: data.customerAppUrl,
+          backendApiUrl,
           licensePublicKeyJwk: data.licensePublicKeyJwk,
         });
       } catch {
@@ -510,6 +578,7 @@ export default function App() {
 
   const labels = t(lang);
   const displayBrandName = branding.brandName || 'Unique Solar Design';
+  const pendingRequestsCount = equipmentRequests.filter((r) => r.status === 'pending').length;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -555,13 +624,18 @@ export default function App() {
                 key={tabKey}
                 type="button"
                 onClick={() => setActiveTab(tabKey)}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                   activeTab === tabKey
                     ? 'border-amber-500 text-white font-semibold'
                     : 'border-transparent text-slate-300 hover:text-white'
                 }`}
               >
-                {tabLabel}
+                <span>{tabLabel}</span>
+                {tabKey === 'admin' && isAdmin && pendingRequestsCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums">
+                    {pendingRequestsCount}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -600,13 +674,18 @@ export default function App() {
                 key={tabKey}
                 type="button"
                 onClick={() => setActiveTab(tabKey)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                   activeTab === tabKey
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 bg-slate-100/70 hover:bg-slate-100'
                 }`}
               >
-                {tabLabel}
+                <span>{tabLabel}</span>
+                {tabKey === 'admin' && isAdmin && pendingRequestsCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums">
+                    {pendingRequestsCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -647,8 +726,19 @@ export default function App() {
             </button>
           </div>
 
-          {/* Right Utilities: Admin / License Status + Language Switcher */}
+          {/* Right Utilities: Request Brand + Admin / License Status + Language Switcher */}
           <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 sm:gap-3 w-full lg:w-auto lg:ml-auto">
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setRequestModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-700" />
+                {lang === 'my' ? 'Brand / PDF ပို့ရန်' : 'Request Brand / PDF'}
+              </button>
+            )}
+
             {isAdmin ? (
               <button
                 type="button"
@@ -657,6 +747,11 @@ export default function App() {
               >
                 <Shield className="w-3.5 h-3.5" />
                 Admin Active
+                {pendingRequestsCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums">
+                    {pendingRequestsCount}
+                  </span>
+                )}
               </button>
             ) : activatedLicense ? (
               <PlanCountdownBadge
@@ -751,6 +846,7 @@ export default function App() {
             lang={lang}
             isAdmin={isAdmin}
             onAdminSignIn={handleAdminSignIn}
+            onOpenRequestModal={() => setRequestModalOpen(true)}
             items={panels}
             selectedId={selectedPanel?.id ?? ''}
             onSelectForSizing={(id) => {
@@ -802,6 +898,7 @@ export default function App() {
             lang={lang}
             isAdmin={isAdmin}
             onAdminSignIn={handleAdminSignIn}
+            onOpenRequestModal={() => setRequestModalOpen(true)}
             items={inverters}
             selectedId={selectedInverter?.id ?? ''}
             onSelectForSizing={(id) => {
@@ -868,6 +965,7 @@ export default function App() {
             panelsCount={cloudPanels.length}
             invertersCount={cloudInverters.length}
             cloudLicenses={cloudLicenses}
+            equipmentRequests={equipmentRequests}
             onSignIn={handleAdminSignIn}
             onSignOut={handleSignOut}
             onToast={showToast}
@@ -897,6 +995,15 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      <CustomerRequestModal
+        open={requestModalOpen}
+        lang={lang}
+        branding={branding}
+        activatedLicense={activatedLicense}
+        onClose={() => setRequestModalOpen(false)}
+        onSubmitted={(msg) => showToast(msg)}
+      />
 
       {/* Toast Notification */}
       {toast && (

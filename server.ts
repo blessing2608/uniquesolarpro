@@ -58,13 +58,26 @@ interface GeneratedLicenseEntry {
   boundDevices: BoundDevice[];
 }
 
+interface AuthorizedBotChat {
+  chatId: string;
+  username?: string;
+  displayName: string;
+  addedAtIso: string;
+  addedVia: 'invite_link' | 'admin_cmd';
+}
+
 const DATA_DIR = path.resolve(__dirname, '.data');
 const LEDGER_FILE = path.resolve(DATA_DIR, 'licenses_ledger.json');
 
 const licenseLedger = new Map<string, GeneratedLicenseEntry>();
 const revokedKeyIds = new Set<string>();
 const deviceBindings = new Map<string, BoundDevice[]>();
+const authorizedBotChats = new Map<string, AuthorizedBotChat>();
+const notifiedRequestIds = new Set<string>();
 let configuredPublicUrl = '';
+let botInviteToken = crypto.randomBytes(12).toString('hex');
+let openBotLinkGenMode = false;
+let cachedBotUsername = '';
 
 function loadLedger(): void {
   try {
@@ -72,6 +85,26 @@ function loadLedger(): void {
       const parsed = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf-8'));
       if (typeof parsed.publicAppUrl === 'string') {
         configuredPublicUrl = parsed.publicAppUrl;
+      }
+      if (typeof parsed.botInviteToken === 'string' && /^[a-f0-9]{16,64}$/i.test(parsed.botInviteToken)) {
+        botInviteToken = parsed.botInviteToken;
+      }
+      if (typeof parsed.openBotLinkGenMode === 'boolean') {
+        openBotLinkGenMode = parsed.openBotLinkGenMode;
+      }
+      if (Array.isArray(parsed.authorizedBotChats)) {
+        for (const item of parsed.authorizedBotChats as AuthorizedBotChat[]) {
+          if (item && typeof item.chatId === 'string' && item.chatId.trim()) {
+            authorizedBotChats.set(item.chatId.trim(), item);
+          }
+        }
+      }
+      if (Array.isArray(parsed.notifiedRequestIds)) {
+        for (const id of (parsed.notifiedRequestIds as string[]).slice(-300)) {
+          if (typeof id === 'string' && id) {
+            notifiedRequestIds.add(id);
+          }
+        }
       }
       if (Array.isArray(parsed.entries)) {
         for (const entry of parsed.entries as GeneratedLicenseEntry[]) {
@@ -123,7 +156,20 @@ function saveLedger(): void {
     }
     fs.writeFileSync(
       LEDGER_FILE,
-      JSON.stringify({ publicAppUrl: configuredPublicUrl, entries, revokedIds, bindings }, null, 2),
+      JSON.stringify(
+        {
+          publicAppUrl: configuredPublicUrl,
+          botInviteToken,
+          openBotLinkGenMode,
+          authorizedBotChats: Array.from(authorizedBotChats.values()),
+          notifiedRequestIds: Array.from(notifiedRequestIds).slice(-300),
+          entries,
+          revokedIds,
+          bindings,
+        },
+        null,
+        2
+      ),
       'utf-8'
     );
   } catch {
@@ -463,7 +509,36 @@ function getTelegramWebhookSecret(): string {
     .slice(0, 32);
 }
 
-async function sendTelegramMessage(chatId: string | number, text: string): Promise<void> {
+async function getTelegramBotUsername(): Promise<string> {
+  if (cachedBotUsername) return cachedBotUsername;
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return '';
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+    if (res.ok) {
+      const data = (await res.json()) as { ok?: boolean; result?: { username?: string } };
+      if (data.ok && data.result?.username) {
+        cachedBotUsername = data.result.username.replace(/^@/, '');
+        return cachedBotUsername;
+      }
+    }
+  } catch {
+    // Ignore transient Telegram lookup error
+  }
+  return '';
+}
+
+async function getBotInviteLink(): Promise<string> {
+  const uname = await getTelegramBotUsername();
+  if (!uname) return '';
+  return `https://t.me/${uname}?start=gen_${botInviteToken}`;
+}
+
+async function sendTelegramMessage(
+  chatId: string | number,
+  text: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return;
   try {
@@ -475,10 +550,28 @@ async function sendTelegramMessage(chatId: string | number, text: string): Promi
         text,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     });
   } catch {
     // Ignore transient Telegram network errors
+  }
+}
+
+async function answerTelegramCallback(callbackQueryId: string, text?: string): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        callback_query_id: callbackQueryId,
+        ...(text ? { text } : {}),
+      }),
+    });
+  } catch {
+    // Ignore callback ack failure
   }
 }
 
@@ -489,12 +582,133 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+interface CustomerRequestNotifyPayload {
+  requestId: string;
+  requestType: 'solar_panel' | 'inverter' | 'other';
+  brandModel: string;
+  messageText: string;
+  customerName: string;
+  licenseKeyId: string;
+  planName: string;
+  deviceLabel: string;
+  attachmentName: string;
+  attachmentMime: '' | 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+  attachmentDataUrl: string;
+}
+
+async function sendEquipmentRequestToTelegram(
+  payload: CustomerRequestNotifyPayload
+): Promise<{ sent: boolean; alreadySent?: boolean; recipients: number }> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return { sent: false, recipients: 0 };
+
+  if (payload.requestId && notifiedRequestIds.has(payload.requestId)) {
+    return { sent: true, alreadySent: true, recipients: 0 };
+  }
+
+  const adminIds = Array.from(getAllowedTelegramChatIds());
+  const targetChatIds =
+    adminIds.length > 0
+      ? adminIds
+      : Array.from(authorizedBotChats.keys());
+
+  if (targetChatIds.length === 0) {
+    return { sent: false, recipients: 0 };
+  }
+
+  const typeLabel =
+    payload.requestType === 'inverter'
+      ? 'Inverter'
+      : payload.requestType === 'other'
+        ? 'Panel / Inverter / Other'
+        : 'Solar Panel';
+
+  const lines = [
+    '<b>New Customer Brand Request</b>',
+    `Type: <b>${escapeHtml(typeLabel)}</b>`,
+    `Brand / Model: <b>${escapeHtml(payload.brandModel.slice(0, 120))}</b>`,
+    payload.customerName ? `Customer: ${escapeHtml(payload.customerName.slice(0, 80))}` : '',
+    payload.licenseKeyId
+      ? `License: <code>${escapeHtml(payload.licenseKeyId.slice(0, 64))}</code>${payload.planName ? ` (${escapeHtml(payload.planName.slice(0, 60))})` : ''}`
+      : '',
+    payload.deviceLabel ? `Device: ${escapeHtml(payload.deviceLabel.slice(0, 80))}` : '',
+    payload.messageText ? `\nNote:\n${escapeHtml(payload.messageText.slice(0, 750))}` : '',
+  ].filter(Boolean);
+
+  const captionHtml = lines.join('\n').slice(0, 1000);
+
+  const dataUrlMatch = payload.attachmentDataUrl.match(
+    /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/
+  );
+
+  let delivered = 0;
+  for (const chatId of targetChatIds) {
+    try {
+      if (dataUrlMatch) {
+        const mime = dataUrlMatch[1];
+        const buffer = Buffer.from(dataUrlMatch[2], 'base64');
+        const ext = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+        const safeFileName = (payload.attachmentName || `datasheet.${ext}`).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+
+        const form = new FormData();
+        form.append('chat_id', chatId);
+        form.append('caption', captionHtml);
+        form.append('parse_mode', 'HTML');
+        const blob = new Blob([buffer], { type: mime });
+
+        if (mime === 'application/pdf') {
+          form.append('document', blob, safeFileName.endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`);
+          const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+            method: 'POST',
+            body: form,
+          });
+          if (res.ok) {
+            delivered++;
+            continue;
+          }
+        } else {
+          form.append('photo', blob, safeFileName);
+          const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+            method: 'POST',
+            body: form,
+          });
+          if (res.ok) {
+            delivered++;
+            continue;
+          }
+        }
+      }
+
+      await sendTelegramMessage(chatId, captionHtml);
+      delivered++;
+    } catch {
+      await sendTelegramMessage(chatId, `${captionHtml}\n\n(View attachment inside Admin & Bot panel)`);
+      delivered++;
+    }
+  }
+
+  if (delivered > 0 && payload.requestId) {
+    notifiedRequestIds.add(payload.requestId);
+    saveLedger();
+  }
+
+  return { sent: delivered > 0, recipients: delivered };
+}
+
 interface TelegramUpdate {
   update_id: number;
   message?: {
     message_id: number;
     chat: { id: number; username?: string; first_name?: string };
     text?: string;
+  };
+  callback_query?: {
+    id: string;
+    from: { id: number; username?: string; first_name?: string };
+    message?: {
+      chat: { id: number; username?: string; first_name?: string };
+    };
+    data?: string;
   };
 }
 
@@ -506,7 +720,113 @@ function extractKeyIdFromArg(rawArg: string): string {
   return target;
 }
 
+const BOT_QUICK_KEYBOARD = {
+  inline_keyboard: [
+    [
+      { text: '30 Days (1 Dev)', callback_data: 'gen:30:1' },
+      { text: '90 Days (1 Dev)', callback_data: 'gen:90:1' },
+    ],
+    [
+      { text: '1 Year (1 Dev)', callback_data: 'gen:365:1' },
+      { text: 'Lifetime (1 Dev)', callback_data: 'gen:36500:1' },
+    ],
+    [
+      { text: '30 Days (2 Dev)', callback_data: 'gen:30:2' },
+      { text: 'Recent Keys', callback_data: 'list_recent' },
+    ],
+  ],
+};
+
+function formatGeneratedKeyMessage(entry: GeneratedLicenseEntry): string {
+  const appUrl = getCustomerAppUrl();
+  const proofParam = entry.proof ? `&sig=${encodeURIComponent(entry.proof)}` : '';
+  const directActivateUrl = appUrl
+    ? `${appUrl}/?key=${encodeURIComponent(entry.keyCode)}${proofParam}`
+    : '';
+
+  return [
+    '<b>New License Key Generated</b>',
+    `Key: <code>${escapeHtml(entry.keyCode)}</code>`,
+    `Plan: ${escapeHtml(entry.planName)}`,
+    `Device Limit: ${entry.maxDevices} device${entry.maxDevices > 1 ? 's' : ''}`,
+    `Expires: ${entry.durationDays >= 3650 ? 'Lifetime' : escapeHtml(entry.expiresAtIso.slice(0, 10))}`,
+    entry.note ? `Customer: ${escapeHtml(entry.note)}` : '',
+    appUrl ? `\nWebsite: ${escapeHtml(appUrl)}` : '',
+    directActivateUrl ? `1-Click Open: ${escapeHtml(directActivateUrl)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function verifyBotInviteToken(candidate: string): boolean {
+  const clean = candidate.trim().toLowerCase();
+  if (!clean || clean.length !== botInviteToken.length) return false;
+  try {
+    return crypto.timingSafeEqual(
+      Buffer.from(clean, 'utf-8'),
+      Buffer.from(botInviteToken.toLowerCase(), 'utf-8')
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
+  const allowedAdminIds = getAllowedTelegramChatIds();
+
+  // Handle Inline Keyboard Quick-Gen Button Taps
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const chatId = cq.message?.chat?.id ?? cq.from.id;
+    const chatIdStr = String(chatId);
+    const isPrimaryAdmin = allowedAdminIds.has(chatIdStr);
+    const isAuthorized =
+      openBotLinkGenMode || isPrimaryAdmin || authorizedBotChats.has(chatIdStr);
+
+    if (!isAuthorized) {
+      await answerTelegramCallback(cq.id, 'Access denied. Use Staff Bot Link.');
+      return;
+    }
+
+    const data = cq.data || '';
+    if (data.startsWith('gen:')) {
+      const [, daysStr, devStr] = data.split(':');
+      const days = Math.max(1, Math.min(36500, Number(daysStr) || 30));
+      const devices = Math.max(1, Math.min(50, Number(devStr) || 1));
+      const senderTag = cq.from.username
+        ? `@${cq.from.username}`
+        : cq.from.first_name || chatIdStr;
+      const entry = generateSignedLicenseKey(
+        days,
+        devices,
+        days >= 3650 ? 'Lifetime Pro' : `${days}-Day Pro`,
+        `TG:${senderTag}`,
+        'telegram'
+      );
+      await answerTelegramCallback(cq.id, `Generated ${entry.planName}`);
+      await sendTelegramMessage(chatId, formatGeneratedKeyMessage(entry), BOT_QUICK_KEYBOARD);
+      return;
+    }
+
+    if (data === 'list_recent') {
+      await answerTelegramCallback(cq.id);
+      const recent = Array.from(licenseLedger.values()).slice(-10).reverse();
+      if (recent.length === 0) {
+        await sendTelegramMessage(chatId, 'No license keys generated yet.');
+        return;
+      }
+      const lines = recent.map((e) => {
+        const bound = (deviceBindings.get(e.keyId) || []).length;
+        return `• <code>${escapeHtml(e.keyCode)}</code> (${escapeHtml(e.status)} · ${bound}/${e.maxDevices} dev${e.note ? ` · ${escapeHtml(e.note)}` : ''})`;
+      });
+      await sendTelegramMessage(chatId, ['<b>Recent License Keys:</b>', ...lines].join('\n'));
+      return;
+    }
+
+    await answerTelegramCallback(cq.id);
+    return;
+  }
+
   const msg = update.message;
   if (!msg || !msg.text) return;
 
@@ -515,15 +835,48 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
   const [rawCmd, ...args] = text.split(/\s+/);
   const cmd = rawCmd.split('@')[0].toLowerCase();
 
-  const allowedIds = getAllowedTelegramChatIds();
-  const isAuthorized = allowedIds.size > 0 && allowedIds.has(chatIdStr);
+  const isPrimaryAdmin = allowedAdminIds.has(chatIdStr);
+  let isAuthorized = openBotLinkGenMode || isPrimaryAdmin || authorizedBotChats.has(chatIdStr);
+
+  // Handle Deep-Link Bot Authorization: /start gen_<botInviteToken>
+  if (cmd === '/start' && args[0] && args[0].startsWith('gen_')) {
+    const candidate = args[0].slice(4);
+    if (verifyBotInviteToken(candidate)) {
+      const displayName = [msg.chat.first_name, msg.chat.username ? `@${msg.chat.username}` : '']
+        .filter(Boolean)
+        .join(' ')
+        .trim() || `Chat ${chatIdStr}`;
+      authorizedBotChats.set(chatIdStr, {
+        chatId: chatIdStr,
+        username: msg.chat.username,
+        displayName,
+        addedAtIso: new Date().toISOString(),
+        addedVia: 'invite_link',
+      });
+      saveLedger();
+      isAuthorized = true;
+
+      await sendTelegramMessage(
+        msg.chat.id,
+        [
+          '<b>Bot Access Unlocked!</b>',
+          `Account: ${escapeHtml(displayName)} (<code>${escapeHtml(chatIdStr)}</code>)`,
+          'You can now tap the buttons below or use <code>/gen30</code>, <code>/gen90</code>, <code>/gen365</code>, <code>/genlife</code>, or <code>/gen 30 2 Note</code>.',
+        ].join('\n'),
+        BOT_QUICK_KEYBOARD
+      );
+      return;
+    }
+  }
 
   if (cmd === '/start' || cmd === '/help' || cmd === '/id') {
-    const authStatus = isAuthorized
-      ? 'Authorized Admin'
-      : allowedIds.size === 0
-        ? `Not configured yet. Add <code>${escapeHtml(chatIdStr)}</code> to TELEGRAM_ADMIN_CHAT_ID in Secrets.`
-        : `Unauthorized (Your Chat ID: <code>${escapeHtml(chatIdStr)}</code>)`;
+    const authStatus = isPrimaryAdmin
+      ? 'Primary Admin'
+      : openBotLinkGenMode
+        ? 'Authorized (Open Bot Link Mode)'
+        : isAuthorized
+          ? 'Authorized Generator Account'
+          : `Not authorized yet (Chat ID: <code>${escapeHtml(chatIdStr)}</code>). Open the Bot Gen Link from Admin Panel or ask Admin to run /botlink.`;
 
     await sendTelegramMessage(
       msg.chat.id,
@@ -533,20 +886,23 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
         `Status: ${authStatus}`,
         getCustomerAppUrl() ? `Website URL: ${escapeHtml(getCustomerAppUrl())}` : '',
         '',
-        '<b>Admin Commands:</b>',
+        '<b>Commands:</b>',
         '/gen30 [note] — 30-day key (1 device)',
         '/gen90 [note] — 90-day key (1 device)',
         '/gen365 [note] — 1-year key (1 device)',
         '/genlife [note] — Lifetime key (1 device)',
         '/gen &lt;days&gt; [devices] [note] — Custom days &amp; devices (e.g. /gen 30 2 SolarCo)',
-        '/seturl &lt;https://user.github.io/repo&gt; — Set GitHub Pages customer link',
         '/devices &lt;KEY_OR_ID&gt; — Check bound devices',
-        '/resetdev &lt;KEY_OR_ID&gt; — Reset device lock',
-        '/revoke &lt;KEY_OR_ID&gt; — Revoke key',
         '/list — Recent keys',
+        isPrimaryAdmin ? '/botlink — Get multi-account Bot Gen Link' : '',
+        isPrimaryAdmin ? '/openbot on|off — Allow any account via plain bot link' : '',
+        isPrimaryAdmin ? '/seturl &lt;https://user.github.io/repo&gt; — Set customer link' : '',
+        isPrimaryAdmin ? '/resetdev &lt;KEY_OR_ID&gt; — Reset device lock' : '',
+        isPrimaryAdmin ? '/revoke &lt;KEY_OR_ID&gt; — Revoke key' : '',
       ]
         .filter(Boolean)
-        .join('\n')
+        .join('\n'),
+      isAuthorized ? BOT_QUICK_KEYBOARD : undefined
     );
     return;
   }
@@ -554,8 +910,101 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
   if (!isAuthorized) {
     await sendTelegramMessage(
       msg.chat.id,
-      `Access denied. Your Telegram Chat ID (<code>${escapeHtml(chatIdStr)}</code>) is not in TELEGRAM_ADMIN_CHAT_ID.`
+      [
+        `Access denied for Chat ID <code>${escapeHtml(chatIdStr)}</code>.`,
+        'To generate keys from this account:',
+        '1. Open the <b>Bot Gen Link</b> from Admin &amp; Bot panel (or type <code>/botlink</code> in Admin Telegram chat), OR',
+        '2. Ask Admin to enable <b>Open Bot Mode</b> in Admin &amp; Bot panel (or send <code>/openbot on</code>).',
+      ].join('\n')
     );
+    return;
+  }
+
+  // Admin-only commands
+  if (cmd === '/botlink' || cmd === '/rotateinvite' || cmd === '/openbot' || cmd === '/allow' || cmd === '/disallow' || cmd === '/seturl' || cmd === '/resetdev' || cmd === '/revoke') {
+    if (!isPrimaryAdmin) {
+      await sendTelegramMessage(
+        msg.chat.id,
+        'Only Primary Admin (TELEGRAM_ADMIN_CHAT_ID) can run configuration/revoke commands.'
+      );
+      return;
+    }
+  }
+
+  if (cmd === '/botlink') {
+    const link = await getBotInviteLink();
+    await sendTelegramMessage(
+      msg.chat.id,
+      link
+        ? [
+            '<b>Multi-Account Bot Generator Link:</b>',
+            `${escapeHtml(link)}`,
+            '',
+            'Forward or open this link from ANY Telegram account and tap <b>Start</b> to enable /gen on that account.',
+          ].join('\n')
+        : `Invite parameter: <code>?start=gen_${escapeHtml(botInviteToken)}</code>`
+    );
+    return;
+  }
+
+  if (cmd === '/rotateinvite') {
+    botInviteToken = crypto.randomBytes(12).toString('hex');
+    saveLedger();
+    const link = await getBotInviteLink();
+    await sendTelegramMessage(
+      msg.chat.id,
+      `Invite token rotated.\nNew link: ${escapeHtml(link || `?start=gen_${botInviteToken}`)}`
+    );
+    return;
+  }
+
+  if (cmd === '/openbot') {
+    const flag = (args[0] || '').toLowerCase();
+    if (flag === 'on' || flag === 'true') {
+      openBotLinkGenMode = true;
+      saveLedger();
+      await sendTelegramMessage(
+        msg.chat.id,
+        'Open Bot Mode is now <b>ON</b>: any Telegram account opening the bot link can generate license keys.'
+      );
+      return;
+    }
+    if (flag === 'off' || flag === 'false') {
+      openBotLinkGenMode = false;
+      saveLedger();
+      await sendTelegramMessage(
+        msg.chat.id,
+        'Open Bot Mode is now <b>OFF</b>: only Admin and accounts opened via the Bot Invite Link can generate keys.'
+      );
+      return;
+    }
+    await sendTelegramMessage(
+      msg.chat.id,
+      `Open Bot Mode is currently <b>${openBotLinkGenMode ? 'ON' : 'OFF'}</b>.\nUsage: <code>/openbot on</code> or <code>/openbot off</code>`
+    );
+    return;
+  }
+
+  if (cmd === '/allow' && args[0]) {
+    const targetId = args[0].trim();
+    if (/^-?\d{4,20}$/.test(targetId)) {
+      authorizedBotChats.set(targetId, {
+        chatId: targetId,
+        displayName: `Chat ${targetId}`,
+        addedAtIso: new Date().toISOString(),
+        addedVia: 'admin_cmd',
+      });
+      saveLedger();
+      await sendTelegramMessage(msg.chat.id, `Authorized Chat ID <code>${escapeHtml(targetId)}</code>.`);
+    }
+    return;
+  }
+
+  if (cmd === '/disallow' && args[0]) {
+    const targetId = args[0].trim();
+    authorizedBotChats.delete(targetId);
+    saveLedger();
+    await sendTelegramMessage(msg.chat.id, `Removed Chat ID <code>${escapeHtml(targetId)}</code>.`);
     return;
   }
 
@@ -602,7 +1051,6 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
         return;
       }
       days = Math.round(parsedDays);
-      // Optional 2nd numeric argument for maxDevices
       if (args[1] && /^\d{1,2}$/.test(args[1])) {
         const parsedDev = Number(args[1]);
         if (parsedDev >= 1 && parsedDev <= 50) {
@@ -625,27 +1073,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
       'telegram'
     );
 
-    const appUrl = getCustomerAppUrl();
-    const proofParam = entry.proof ? `&sig=${encodeURIComponent(entry.proof)}` : '';
-    const directActivateUrl = appUrl
-      ? `${appUrl}/?key=${encodeURIComponent(entry.keyCode)}${proofParam}`
-      : '';
-
-    await sendTelegramMessage(
-      msg.chat.id,
-      [
-        '<b>New License Key Generated</b>',
-        `Key: <code>${escapeHtml(entry.keyCode)}</code>`,
-        `Plan: ${escapeHtml(entry.planName)}`,
-        `Device Limit: ${entry.maxDevices} device${entry.maxDevices > 1 ? 's' : ''}`,
-        `Expires: ${entry.durationDays >= 3650 ? 'Lifetime' : escapeHtml(entry.expiresAtIso.slice(0, 10))}`,
-        note ? `Customer: ${escapeHtml(note)}` : '',
-        appUrl ? `\nWebsite: ${escapeHtml(appUrl)}` : '',
-        directActivateUrl ? `1-Click Open: ${escapeHtml(directActivateUrl)}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-    );
+    await sendTelegramMessage(msg.chat.id, formatGeneratedKeyMessage(entry), BOT_QUICK_KEYBOARD);
     return;
   }
 
@@ -748,8 +1176,9 @@ async function startTelegramPollingIfReady(): Promise<void> {
   if (!token || webhookActive) return;
 
   try {
+    const allowed = encodeURIComponent(JSON.stringify(['message', 'callback_query']));
     const res = await fetch(
-      `https://api.telegram.org/bot${token}/getUpdates?offset=${pollingOffset}&timeout=15`
+      `https://api.telegram.org/bot${token}/getUpdates?offset=${pollingOffset}&timeout=15&allowed_updates=${allowed}`
     );
     if (res.ok) {
       const data = (await res.json()) as { ok: boolean; result?: TelegramUpdate[] };
@@ -877,14 +1306,171 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, publicAppUrl: getCustomerAppUrl() });
   });
 
+  // Customer Request Telegram Notification Route (same-origin or GitHub Pages cross-origin allowlist)
+  const requestRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+  const isAllowedPublicOrigin = (originHeader: string | undefined): string | null => {
+    if (!originHeader) return null;
+    try {
+      const u = new URL(originHeader);
+      const customerUrl = getCustomerAppUrl();
+      if (customerUrl) {
+        try {
+          if (new URL(customerUrl).origin === u.origin) return u.origin;
+        } catch {
+          // Ignore malformed customer URL
+        }
+      }
+      if (
+        u.hostname.endsWith('.github.io') ||
+        u.hostname.endsWith('.run.app') ||
+        u.hostname === 'localhost' ||
+        u.hostname === '127.0.0.1'
+      ) {
+        return u.origin;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  app.options('/api/requests/notify', (req: Request, res: Response) => {
+    const allowedOrigin = isAllowedPublicOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    res.status(204).end();
+  });
+
+  app.post('/api/requests/notify', async (req: Request, res: Response) => {
+    const allowedOrigin = isAllowedPublicOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
+
+    const clientIp = String(req.ip || req.socket.remoteAddress || 'unknown');
+    const now = Date.now();
+    const bucket = requestRateLimits.get(clientIp);
+    if (bucket && bucket.resetAt > now) {
+      if (bucket.count >= 6) {
+        res.status(429).json({ ok: false, error: 'Too many requests. Please wait a few minutes.' });
+        return;
+      }
+      bucket.count += 1;
+    } else {
+      requestRateLimits.set(clientIp, { count: 1, resetAt: now + 10 * 60_000 });
+    }
+
+    const body = req.body as Partial<CustomerRequestNotifyPayload> | undefined;
+    const brandModel = typeof body?.brandModel === 'string' ? body.brandModel.trim().slice(0, 120) : '';
+    const requestId = typeof body?.requestId === 'string' ? body.requestId.trim().slice(0, 128) : '';
+    if (!brandModel || !requestId || !/^[a-zA-Z0-9_-]+$/.test(requestId)) {
+      res.status(400).json({ ok: false, error: 'Invalid request payload.' });
+      return;
+    }
+
+    const result = await sendEquipmentRequestToTelegram({
+      requestId,
+      requestType:
+        body?.requestType === 'inverter'
+          ? 'inverter'
+          : body?.requestType === 'other'
+            ? 'other'
+            : 'solar_panel',
+      brandModel,
+      messageText: typeof body?.messageText === 'string' ? body.messageText.trim().slice(0, 1200) : '',
+      customerName: typeof body?.customerName === 'string' ? body.customerName.trim().slice(0, 80) : '',
+      licenseKeyId: typeof body?.licenseKeyId === 'string' ? body.licenseKeyId.trim().slice(0, 64) : '',
+      planName: typeof body?.planName === 'string' ? body.planName.trim().slice(0, 60) : '',
+      deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel.trim().slice(0, 80) : '',
+      attachmentName: typeof body?.attachmentName === 'string' ? body.attachmentName.trim().slice(0, 120) : '',
+      attachmentMime:
+        body?.attachmentMime === 'image/jpeg' ||
+        body?.attachmentMime === 'image/png' ||
+        body?.attachmentMime === 'image/webp' ||
+        body?.attachmentMime === 'application/pdf'
+          ? body.attachmentMime
+          : '',
+      attachmentDataUrl:
+        typeof body?.attachmentDataUrl === 'string' ? body.attachmentDataUrl.slice(0, 750000) : '',
+    });
+
+    res.json({ ok: true, ...result });
+  });
+
+  // Admin: Trigger Telegram Alert for Pending Customer Request from Firestore Inbox
+  app.post('/api/admin/requests/notify-telegram', requireAdminAuth, async (req: Request, res: Response) => {
+    const body = req.body as Partial<CustomerRequestNotifyPayload> | undefined;
+    const brandModel = typeof body?.brandModel === 'string' ? body.brandModel.trim().slice(0, 120) : '';
+    const requestId = typeof body?.requestId === 'string' ? body.requestId.trim().slice(0, 128) : '';
+    if (!brandModel || !requestId) {
+      res.status(400).json({ error: 'requestId and brandModel are required.' });
+      return;
+    }
+    const result = await sendEquipmentRequestToTelegram({
+      requestId,
+      requestType:
+        body?.requestType === 'inverter'
+          ? 'inverter'
+          : body?.requestType === 'other'
+            ? 'other'
+            : 'solar_panel',
+      brandModel,
+      messageText: typeof body?.messageText === 'string' ? body.messageText.trim().slice(0, 1200) : '',
+      customerName: typeof body?.customerName === 'string' ? body.customerName.trim().slice(0, 80) : '',
+      licenseKeyId: typeof body?.licenseKeyId === 'string' ? body.licenseKeyId.trim().slice(0, 64) : '',
+      planName: typeof body?.planName === 'string' ? body.planName.trim().slice(0, 60) : '',
+      deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel.trim().slice(0, 80) : '',
+      attachmentName: typeof body?.attachmentName === 'string' ? body.attachmentName.trim().slice(0, 120) : '',
+      attachmentMime:
+        body?.attachmentMime === 'image/jpeg' ||
+        body?.attachmentMime === 'image/png' ||
+        body?.attachmentMime === 'image/webp' ||
+        body?.attachmentMime === 'application/pdf'
+          ? body.attachmentMime
+          : '',
+      attachmentDataUrl:
+        typeof body?.attachmentDataUrl === 'string' ? body.attachmentDataUrl.slice(0, 750000) : '',
+    });
+    res.json({ ok: true, ...result });
+  });
+
+  // Admin: Configure Multi-Account Telegram Bot Link Access
+  app.post('/api/admin/bot-access', requireAdminAuth, async (req: Request, res: Response) => {
+    if (typeof req.body?.openBotLinkGenMode === 'boolean') {
+      openBotLinkGenMode = req.body.openBotLinkGenMode;
+    }
+    if (req.body?.rotateInvite === true) {
+      botInviteToken = crypto.randomBytes(12).toString('hex');
+    }
+    if (typeof req.body?.removeChatId === 'string' && req.body.removeChatId.trim()) {
+      authorizedBotChats.delete(req.body.removeChatId.trim());
+    }
+    saveLedger();
+    res.json({
+      ok: true,
+      openBotLinkGenMode,
+      botInviteToken,
+      botInviteLink: await getBotInviteLink(),
+      authorizedBotChats: Array.from(authorizedBotChats.values()),
+    });
+  });
+
   // Admin: Telegram Bot & License Server Status
-  app.get('/api/admin/bot-status', requireAdminAuth, (_req: Request, res: Response) => {
+  app.get('/api/admin/bot-status', requireAdminAuth, async (_req: Request, res: Response) => {
     const hasToken = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
     const hasAdminChat = getAllowedTelegramChatIds().size > 0;
     const hasCustomSecret = Boolean(process.env.LICENSE_SECRET?.trim());
     const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
     const webhookUrl = appUrl ? `${appUrl}/api/telegram/webhook` : '';
     const { publicJwkString } = getAsymmetricSigningKeys();
+    const botUsername = hasToken ? await getTelegramBotUsername() : '';
+    const botInviteLink = botUsername ? `https://t.me/${botUsername}?start=gen_${botInviteToken}` : '';
 
     const recentKeys = Array.from(licenseLedger.values())
       .slice(-30)
@@ -902,7 +1488,13 @@ async function startServer(): Promise<void> {
       licenseSecretConfigured: hasCustomSecret,
       webhookUrl,
       customerAppUrl: getCustomerAppUrl(),
+      publicBackendUrl: appUrl,
       licensePublicKeyJwk: publicJwkString,
+      botUsername,
+      botInviteToken,
+      botInviteLink,
+      openBotLinkGenMode,
+      authorizedBotChats: Array.from(authorizedBotChats.values()),
       recentKeys,
     });
   });
@@ -927,7 +1519,7 @@ async function startServer(): Promise<void> {
         body: JSON.stringify({
           url: webhookUrl,
           secret_token: getTelegramWebhookSecret(),
-          allowed_updates: ['message'],
+          allowed_updates: ['message', 'callback_query'],
         }),
       });
       const data = await tgRes.json();

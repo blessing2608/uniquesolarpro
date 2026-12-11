@@ -4,6 +4,7 @@ import {
   Download,
   FileSpreadsheet,
   Lock,
+  MessageSquarePlus,
   Pencil,
   Plus,
   RotateCcw,
@@ -30,6 +31,7 @@ type BaseProps = {
   onExportSampleCsv: () => void;
   onExportCurrentCsv: () => void;
   onResetDefaults: () => Promise<void> | void;
+  onOpenRequestModal?: () => void;
 };
 
 type PanelModeProps = BaseProps & {
@@ -94,6 +96,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
     onExportSampleCsv,
     onExportCurrentCsv,
     onResetDefaults,
+    onOpenRequestModal,
   } = props;
   const labels = t(lang);
 
@@ -368,14 +371,28 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={onAdminSignIn}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 rounded-md hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                {lang === 'my' ? 'Admin Login ဝင်ပြီး CSV တင်ရန်' : 'Admin Sign-In to Edit Cloud'}
-              </button>
+              <>
+                {onOpenRequestModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenRequestModal}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
+                    {lang === 'my'
+                      ? 'လိုချင်သော Brand / PDF ပို့ရန်'
+                      : 'Request Missing Brand'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onAdminSignIn}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 rounded-md hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  {lang === 'my' ? 'Admin Login ဝင်ပြီး CSV တင်ရန်' : 'Admin Sign-In to Edit Cloud'}
+                </button>
+              </>
             )}
           </div>
         </div>
