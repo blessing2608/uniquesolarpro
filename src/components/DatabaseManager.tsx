@@ -3,7 +3,6 @@ import {
   Check,
   Download,
   FileSpreadsheet,
-  Lock,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -27,7 +26,6 @@ import { formatMpptSpecList, getTotalInverterStrings } from '../utils/solarMath'
 type BaseProps = {
   lang: Language;
   isAdmin: boolean;
-  onAdminSignIn: () => Promise<void>;
   onExportSampleCsv: () => void;
   onExportCurrentCsv: () => void;
   onResetDefaults: () => Promise<void> | void;
@@ -92,7 +90,6 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
     lang,
     mode,
     isAdmin,
-    onAdminSignIn,
     onExportSampleCsv,
     onExportCurrentCsv,
     onResetDefaults,
@@ -370,30 +367,18 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   {labels.addEntry}
                 </button>
               </>
-            ) : (
-              <>
-                {onOpenRequestModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenRequestModal}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
-                    {lang === 'my'
-                      ? 'လိုချင်သော Brand / PDF ပို့ရန်'
-                      : 'Request Missing Brand'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onAdminSignIn}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 rounded-md hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  {lang === 'my' ? 'Admin Login ဝင်ပြီး CSV တင်ရန်' : 'Admin Sign-In to Edit Cloud'}
-                </button>
-              </>
-            )}
+            ) : onOpenRequestModal ? (
+              <button
+                type="button"
+                onClick={onOpenRequestModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
+                {lang === 'my'
+                  ? 'လိုချင်သော Brand / PDF ပို့ရန်'
+                  : 'Request Missing Brand'}
+              </button>
+            ) : null}
           </div>
         </div>
 

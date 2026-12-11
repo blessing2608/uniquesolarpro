@@ -446,6 +446,13 @@ export default function App() {
     document.title = `${branding.brandName || 'Unique Solar Design'} — PV String Sizing & MPPT Calculator`;
   }, [branding.brandName]);
 
+  // Ensure licensed customers never stay on the Admin tab
+  useEffect(() => {
+    if (activeTab === 'admin' && !isAdmin && activatedLicense) {
+      setActiveTab('sizing');
+    }
+  }, [activeTab, isAdmin, activatedLicense]);
+
   const selectedPanel = useMemo(
     () => panels.find((p) => p.id === selectedPanelId) ?? panels[0] ?? null,
     [panels, selectedPanelId]
@@ -615,6 +622,13 @@ export default function App() {
   const labels = t(lang);
   const displayBrandName = branding.brandName || 'Unique Solar Design';
   const pendingRequestsCount = equipmentRequests.filter((r) => r.status === 'pending').length;
+  const navItems: ReadonlyArray<readonly [ActiveTab, string]> = [
+    ['sizing', labels.navSizing],
+    ['panels', labels.navPanels],
+    ['inverters', labels.navInverters],
+    ['guide', labels.navGuide],
+    ...(isAdmin ? ([['admin', 'Admin & Bot']] as const) : []),
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -645,17 +659,9 @@ export default function App() {
             <span className="truncate">{displayBrandName}</span>
           </a>
 
-          {/* Zone 2: 5 concise single-line navigation links (Desktop / Tablet Landscape) */}
+          {/* Zone 2: Concise single-line navigation links (Desktop / Tablet Landscape) */}
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-300">
-            {(
-              [
-                ['sizing', labels.navSizing],
-                ['panels', labels.navPanels],
-                ['inverters', labels.navInverters],
-                ['guide', labels.navGuide],
-                ['admin', lang === 'my' ? 'Admin & Bot' : 'Admin & Bot'],
-              ] as const
-            ).map(([tabKey, tabLabel]) => (
+            {navItems.map(([tabKey, tabLabel]) => (
               <button
                 key={tabKey}
                 type="button"
@@ -697,15 +703,7 @@ export default function App() {
         <div className="max-w-[1320px] mx-auto px-3 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {/* Phone & Tablet Portrait Tab Bar */}
           <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {(
-              [
-                ['sizing', labels.navSizing],
-                ['panels', labels.navPanels],
-                ['inverters', labels.navInverters],
-                ['guide', labels.navGuide],
-                ['admin', 'Admin & Bot'],
-              ] as const
-            ).map(([tabKey, tabLabel]) => (
+            {navItems.map(([tabKey, tabLabel]) => (
               <button
                 key={tabKey}
                 type="button"
@@ -881,7 +879,6 @@ export default function App() {
             mode="panels"
             lang={lang}
             isAdmin={isAdmin}
-            onAdminSignIn={handleAdminSignIn}
             onOpenRequestModal={() => setRequestModalOpen(true)}
             items={panels}
             selectedId={selectedPanel?.id ?? ''}
@@ -933,7 +930,6 @@ export default function App() {
             mode="inverters"
             lang={lang}
             isAdmin={isAdmin}
-            onAdminSignIn={handleAdminSignIn}
             onOpenRequestModal={() => setRequestModalOpen(true)}
             items={inverters}
             selectedId={selectedInverter?.id ?? ''}
@@ -991,7 +987,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'admin' && (
+        {activeTab === 'admin' && (isAdmin || !activatedLicense) && (
           <AdminControlPanel
             lang={lang}
             user={user}
