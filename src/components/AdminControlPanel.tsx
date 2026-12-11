@@ -67,6 +67,7 @@ interface AdminControlPanelProps {
   invertersCount: number;
   cloudLicenses: LicenseRecord[];
   equipmentRequests: EquipmentRequest[];
+  adminAuthError?: string | null;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -127,6 +128,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   invertersCount,
   cloudLicenses,
   equipmentRequests,
+  adminAuthError,
   onSignIn,
   onSignOut,
   onToast,
@@ -742,6 +744,66 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           <LogIn className="w-4 h-4" />
           {lang === 'my' ? 'Admin Google ဖြင့် ဝင်မည်' : 'Sign In with Google'}
         </button>
+
+        {adminAuthError === 'unauthorized-domain' && (
+          <div className="text-left p-4 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2">
+            <div className="font-bold">
+              {lang === 'my'
+                ? 'GitHub Page / Domain အသစ်မှ Admin Login ဝင်ရန် ၁ ကြိမ် ခွင့်ပြုချက်ထည့်ပေးရပါမည်'
+                : 'One-Time Setup Required to Sign In as Admin from This Domain'}
+            </div>
+            <p className="text-amber-900 leading-relaxed">
+              {lang === 'my'
+                ? 'လက်ရှိ Domain ကို Firebase Authentication တွင် ခွင့်ပြုစာရင်း (Authorized domains) မထည့်ရသေး၍ Google Login ပိတ်ထားခြင်းဖြစ်ပါသည် (သာမန် License Customer များ Admin ထဲ ဝင်ခွင့်မရှိပါ)။ Admin ကိုယ်တိုင် ဤ Link မှ ဝင်လိုပါက အောက်ပါအတိုင်း ၁ ကြိမ်သာ ထည့်ပေးပါ:'
+                : 'Regular license users cannot access Admin & Bot. If you are the Admin trying to sign in from this domain, add this hostname once in Firebase Console:'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 bg-white border border-amber-200 rounded p-2">
+              <code className="font-mono text-xs text-slate-900 flex-1 break-all">
+                {window.location.hostname}
+              </code>
+              <button
+                type="button"
+                onClick={() => copyText(window.location.hostname, 'auth-domain')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800"
+              >
+                {copiedId === 'auth-domain' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {lang === 'my' ? 'Domain ကူးရန်' : 'Copy Domain'}
+              </button>
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-[11px] text-amber-900">
+              <li>
+                {lang === 'my'
+                  ? 'Firebase Console -> Authentication -> Settings -> Authorized domains သို့သွားပါ။'
+                  : 'Open Firebase Console -> Authentication -> Settings -> Authorized domains.'}
+              </li>
+              <li>
+                {lang === 'my'
+                  ? `"Add domain" နှိပ်ပြီး ${window.location.hostname} ကို ထည့်သိမ်းပါ။`
+                  : `Click "Add domain" and save ${window.location.hostname}.`}
+              </li>
+              <li>
+                {lang === 'my'
+                  ? 'ပြီးလျှင် ဤ Page ကို Refresh လုပ်ပြီး Admin Google ဖြင့် ဝင်နိုင်ပါပြီ။'
+                  : 'Refresh this page and click Sign In with Google again.'}
+              </li>
+            </ol>
+            <a
+              href="https://console.firebase.google.com/project/intense-nova-1mbw7/authentication/settings"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-amber-600 text-white font-semibold hover:bg-amber-700"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {lang === 'my' ? 'Firebase Authorized Domains ဖွင့်ရန်' : 'Open Firebase Authorized Domains'}
+            </a>
+          </div>
+        )}
+
+        {adminAuthError && adminAuthError !== 'unauthorized-domain' && (
+          <div className="text-left p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+            {adminAuthError}
+          </div>
+        )}
       </div>
     );
   }

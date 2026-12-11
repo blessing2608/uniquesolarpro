@@ -120,6 +120,7 @@ export default function App() {
     }
   });
   const [lockNotice, setLockNotice] = useState<LicenseLockNotice | null>(null);
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
 
   const isAdmin = Boolean(
     user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL
@@ -513,10 +514,27 @@ export default function App() {
   }, [selectedPanel, selectedInverter, climate, mpptConfigs]);
 
   const handleAdminSignIn = async () => {
+    setAdminAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
+      setAdminAuthError(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        setAdminAuthError('unauthorized-domain');
+        showToast(
+          lang === 'my'
+            ? `Domain (${window.location.hostname}) ကို Firebase Console -> Authentication -> Authorized domains တွင် ထည့်ပေးရပါမည်။`
+            : `Add ${window.location.hostname} to Firebase Console -> Authentication -> Authorized domains.`
+        );
+      } else {
+        setAdminAuthError(msg);
+        showToast(msg);
+      }
     }
   };
 
@@ -586,6 +604,7 @@ export default function App() {
         branding={branding}
         brandingLoaded={brandingLoaded}
         lockNotice={lockNotice}
+        adminAuthError={adminAuthError}
         onActivateLicense={handleActivateLicense}
         onAdminSignIn={handleAdminSignIn}
         onChangeLang={setLang}
@@ -983,6 +1002,7 @@ export default function App() {
             invertersCount={cloudInverters.length}
             cloudLicenses={cloudLicenses}
             equipmentRequests={equipmentRequests}
+            adminAuthError={adminAuthError}
             onSignIn={handleAdminSignIn}
             onSignOut={handleSignOut}
             onToast={showToast}

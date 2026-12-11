@@ -29,6 +29,7 @@ interface LicenseGateProps {
   branding: SiteBranding;
   brandingLoaded?: boolean;
   lockNotice?: LicenseLockNotice | null;
+  adminAuthError?: string | null;
   onActivateLicense: (lic: ActivatedLicense) => void;
   onAdminSignIn: () => Promise<void>;
   onChangeLang: (lang: Language) => void;
@@ -39,6 +40,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
   branding,
   brandingLoaded = false,
   lockNotice,
+  adminAuthError,
   onActivateLicense,
   onAdminSignIn,
   onChangeLang,
@@ -439,18 +441,38 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
               </div>
             </div>
 
-            <div className="pt-5 mt-6 border-t border-slate-100 flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-500">
-                {lang === 'my' ? 'Admin ဖြစ်ပါက:' : 'System Administrator?'}
-              </span>
-              <button
-                type="button"
-                onClick={onAdminSignIn}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                {lang === 'my' ? 'Admin Google Login' : 'Admin Sign In'}
-              </button>
+            <div className="pt-5 mt-6 border-t border-slate-100 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-500">
+                  {lang === 'my' ? 'Admin ဖြစ်ပါက:' : 'System Administrator?'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onAdminSignIn}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  {lang === 'my' ? 'Admin Google Login' : 'Admin Sign In'}
+                </button>
+              </div>
+              {adminAuthError === 'unauthorized-domain' && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-1.5">
+                  <div className="font-bold">
+                    {lang === 'my'
+                      ? `Firebase Console -> Authorized domains တွင် "${window.location.hostname}" ကို ထည့်ပေးပါ`
+                      : `Add "${window.location.hostname}" to Firebase Console -> Authorized domains`}
+                  </div>
+                  <a
+                    href="https://console.firebase.google.com/project/intense-nova-1mbw7/authentication/settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-amber-800 underline font-semibold"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    {lang === 'my' ? 'Firebase Console ဖွင့်ရန်' : 'Open Firebase Console'}
+                  </a>
+                </div>
+              )}
             </div>
           </div>
         </div>
