@@ -82,6 +82,15 @@ const DEFAULT_BRANDING: SiteBranding = {
   viberContacts: [],
 };
 
+const hasAdminPortalUrl = (): boolean => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('admin') === '1' || params.has('admin') || window.location.hash === '#admin';
+  } catch {
+    return false;
+  }
+};
+
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     try {
@@ -91,7 +100,12 @@ export default function App() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('sizing');
+  const [adminPortalRequested, setAdminPortalRequested] = useState<boolean>(() =>
+    hasAdminPortalUrl()
+  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    hasAdminPortalUrl() ? 'admin' : 'sizing'
+  );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudConnected, setCloudConnected] = useState(false);
@@ -446,12 +460,28 @@ export default function App() {
     document.title = `${branding.brandName || 'Unique Solar Design'} — PV String Sizing & MPPT Calculator`;
   }, [branding.brandName]);
 
-  // Ensure licensed customers never stay on the Admin tab
+  // Listen for #admin / ?admin=1 navigation so Admin can always reach Sign-In even with a test license active
   useEffect(() => {
-    if (activeTab === 'admin' && !isAdmin && activatedLicense) {
+    const onUrlChange = () => {
+      if (hasAdminPortalUrl()) {
+        setAdminPortalRequested(true);
+        setActiveTab('admin');
+      }
+    };
+    window.addEventListener('hashchange', onUrlChange);
+    window.addEventListener('popstate', onUrlChange);
+    return () => {
+      window.removeEventListener('hashchange', onUrlChange);
+      window.removeEventListener('popstate', onUrlChange);
+    };
+  }, []);
+
+  // Ensure licensed customers never stay on the Admin tab unless explicitly using Admin URL
+  useEffect(() => {
+    if (activeTab === 'admin' && !isAdmin && activatedLicense && !adminPortalRequested) {
       setActiveTab('sizing');
     }
-  }, [activeTab, isAdmin, activatedLicense]);
+  }, [activeTab, isAdmin, activatedLicense, adminPortalRequested]);
 
   const selectedPanel = useMemo(
     () => panels.find((p) => p.id === selectedPanelId) ?? panels[0] ?? null,
@@ -603,8 +633,8 @@ export default function App() {
     );
   };
 
-  // Show Paid License Gate if Admin enabled license requirement and visitor has no active license
-  if (branding.requireLicenseForUsers && !isAdmin && !activatedLicense) {
+  // Show Paid License Gate if Admin enabled license requirement and visitor has no active license (unless ?admin=1 / #admin)
+  if (branding.requireLicenseForUsers && !isAdmin && !activatedLicense && !adminPortalRequested) {
     return (
       <LicenseGate
         lang={lang}
@@ -987,7 +1017,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'admin' && (isAdmin || !activatedLicense) && (
+        {activeTab === 'admin' && (isAdmin || !activatedLicense || adminPortalRequested) && (
           <AdminControlPanel
             lang={lang}
             user={user}
