@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Cloud,
   Download,
-  FileSpreadsheet,
   Languages,
   LogIn,
   MessageSquarePlus,
@@ -13,7 +11,6 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import { AdminControlPanel } from './components/AdminControlPanel';
 import { CustomerRequestModal } from './components/CustomerRequestModal';
 import { DatabaseManager } from './components/DatabaseManager';
-import { EngineeringGuide } from './components/EngineeringGuide';
 import { LicenseGate } from './components/LicenseGate';
 import { PlanCountdownBadge } from './components/PlanCountdownBadge';
 import { StringSizerWorkspace } from './components/StringSizerWorkspace';
@@ -61,13 +58,11 @@ import {
 import { getDeviceLabel, getOrCreateDeviceId } from './utils/device';
 import {
   downloadCsvFile,
-  serializeInvertersCsv,
   serializeSizingReportCsv,
-  serializeSolarPanelsCsv,
 } from './utils/csv';
 import { buildAutoMpptConfigs, calculateStringSizing } from './utils/solarMath';
 
-type ActiveTab = 'sizing' | 'panels' | 'inverters' | 'guide' | 'admin';
+type ActiveTab = 'sizing' | 'panels' | 'inverters' | 'admin';
 
 const STORAGE_KEYS = {
   lang: 'usd_lang_v1',
@@ -116,7 +111,6 @@ export default function App() {
   const [cloudLicenses, setCloudLicenses] = useState<LicenseRecord[]>([]);
   const [equipmentRequests, setEquipmentRequests] = useState<EquipmentRequest[]>([]);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
-  const [hasLoadedCloud, setHasLoadedCloud] = useState(false);
   const [brandingLoaded, setBrandingLoaded] = useState(false);
 
   const [activatedLicense, setActivatedLicense] = useState<ActivatedLicense | null>(() => {
@@ -151,13 +145,13 @@ export default function App() {
     () => DEFAULT_INVERTERS[1]?.id ?? DEFAULT_INVERTERS[0].id
   );
 
-  const [climate, setClimate] = useState<SiteClimate>(() => ({
+  const climate: SiteClimate = {
     presetId: CLIMATE_PRESETS[0].id,
     minAmbientTempC: CLIMATE_PRESETS[0].minAmbientTempC,
     maxAmbientTempC: CLIMATE_PRESETS[0].maxAmbientTempC,
     cellTempRiseC: CLIMATE_PRESETS[0].cellTempRiseC,
     vocSafetyMarginPct: 0,
-  }));
+  };
 
   const [mpptConfigs, setMpptConfigs] = useState<MpptChannelConfig[]>(() =>
     buildAutoMpptConfigs(
@@ -195,11 +189,9 @@ export default function App() {
   useEffect(() => {
     const unsubPanels = subscribeSolarPanels((list) => {
       setCloudPanels(list);
-      setHasLoadedCloud(true);
     });
     const unsubInverters = subscribeInverters((list) => {
       setCloudInverters(list);
-      setHasLoadedCloud(true);
     });
     const unsubBranding = subscribeSiteBranding((b) => {
       setBrandingLoaded(true);
@@ -595,30 +587,6 @@ export default function App() {
     );
   };
 
-  const handleExportSolarSample = () => {
-    downloadCsvFile(
-      'unique_solar_panels_sample.csv',
-      serializeSolarPanelsCsv(DEFAULT_SOLAR_PANELS)
-    );
-    showToast(
-      lang === 'my'
-        ? 'Solar Sample CSV ဖိုင် ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။'
-        : 'Downloaded unique_solar_panels_sample.csv'
-    );
-  };
-
-  const handleExportInverterSample = () => {
-    downloadCsvFile(
-      'unique_solar_inverters_sample.csv',
-      serializeInvertersCsv(DEFAULT_INVERTERS)
-    );
-    showToast(
-      lang === 'my'
-        ? 'Inverter Sample CSV ဖိုင် ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။'
-        : 'Downloaded unique_solar_inverters_sample.csv'
-    );
-  };
-
   const handleExportSizingReport = () => {
     if (!selectedPanel || !selectedInverter || !summary) return;
     const csv = serializeSizingReportCsv(selectedPanel, selectedInverter, climate, summary);
@@ -656,7 +624,6 @@ export default function App() {
     ['sizing', labels.navSizing],
     ['panels', labels.navPanels],
     ['inverters', labels.navInverters],
-    ['guide', labels.navGuide],
     ...(isAdmin ? ([['admin', 'Admin & Bot']] as const) : []),
   ];
 
@@ -754,41 +721,8 @@ export default function App() {
             ))}
           </div>
 
-          {/* Cloud Sync + Sample CSV Shortcuts */}
-          <div className="hidden lg:flex items-center gap-4 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5 text-slate-700 font-medium">
-              <Cloud className="w-3.5 h-3.5 text-amber-600" />
-              {cloudConnected
-                ? cloudPanels.length > 0 || cloudInverters.length > 0
-                  ? `Cloud Synced · ${cloudPanels.length} Panels · ${cloudInverters.length} Inverters`
-                  : hasLoadedCloud
-                    ? 'Cloud Connected (Starter Catalog)'
-                    : 'Connecting Cloud...'
-                : 'Cloud Sync'}
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <button
-              type="button"
-              onClick={handleExportSolarSample}
-              className="inline-flex items-center gap-1.5 hover:text-amber-700 font-medium transition-colors whitespace-nowrap shrink-0"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-amber-600" />
-              {labels.exportPanelSample}
-            </button>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <button
-              type="button"
-              onClick={handleExportInverterSample}
-              className="inline-flex items-center gap-1.5 hover:text-amber-700 font-medium transition-colors whitespace-nowrap shrink-0"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-amber-600" />
-              {labels.exportInverterSample}
-            </button>
-          </div>
+          {/* Left placeholder spacing on Desktop */}
+          <div className="hidden lg:block" />
 
           {/* Right Utilities: Request Brand + Admin / License Status + Language Switcher */}
           <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 sm:gap-3 w-full lg:w-auto lg:ml-auto">
@@ -891,8 +825,6 @@ export default function App() {
             selectedInverterId={selectedInverter?.id ?? ''}
             onSelectPanel={handleSelectPanel}
             onSelectInverter={handleSelectInverter}
-            climate={climate}
-            onChangeClimate={setClimate}
             mpptConfigs={mpptConfigs}
             onChangeMpptConfigs={setMpptConfigs}
             onAutoFillMppts={handleAutoFillMppts}
@@ -906,6 +838,7 @@ export default function App() {
 
         {activeTab === 'panels' && (
           <DatabaseManager
+            key="panels"
             mode="panels"
             lang={lang}
             isAdmin={isAdmin}
@@ -939,10 +872,6 @@ export default function App() {
               );
               if (imported[0]) setSelectedPanelId(imported[0].id);
             }}
-            onExportSampleCsv={handleExportSolarSample}
-            onExportCurrentCsv={() =>
-              downloadCsvFile('unique_solar_panels_database.csv', serializeSolarPanelsCsv(panels))
-            }
             onResetDefaults={async () => {
               if (!auth.currentUser) return;
               await seedDefaultsToCloud(auth.currentUser.uid);
@@ -957,6 +886,7 @@ export default function App() {
 
         {activeTab === 'inverters' && (
           <DatabaseManager
+            key="inverters"
             mode="inverters"
             lang={lang}
             isAdmin={isAdmin}
@@ -990,13 +920,6 @@ export default function App() {
               );
               if (imported[0]) handleSelectInverter(imported[0].id);
             }}
-            onExportSampleCsv={handleExportInverterSample}
-            onExportCurrentCsv={() =>
-              downloadCsvFile(
-                'unique_solar_inverters_database.csv',
-                serializeInvertersCsv(inverters)
-              )
-            }
             onResetDefaults={async () => {
               if (!auth.currentUser) return;
               await seedDefaultsToCloud(auth.currentUser.uid);
@@ -1006,14 +929,6 @@ export default function App() {
                   : 'Restored default catalog to Cloud Firestore.'
               );
             }}
-          />
-        )}
-
-        {activeTab === 'guide' && (
-          <EngineeringGuide
-            lang={lang}
-            onExportSolarSample={handleExportSolarSample}
-            onExportInverterSample={handleExportInverterSample}
           />
         )}
 
@@ -1038,24 +953,8 @@ export default function App() {
 
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 bg-white mt-auto">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <span>{displayBrandName} · PV String Sizing & MPPT Cloud Platform</span>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={handleExportSolarSample}
-              className="hover:text-slate-900 transition-colors"
-            >
-              {labels.exportPanelSample}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportInverterSample}
-              className="hover:text-slate-900 transition-colors"
-            >
-              {labels.exportInverterSample}
-            </button>
-          </div>
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between text-xs text-slate-500">
+          <span>{displayBrandName}</span>
         </div>
       </footer>
 

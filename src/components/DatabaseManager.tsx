@@ -1,8 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
-  Download,
-  FileSpreadsheet,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -26,8 +24,6 @@ import { formatMpptSpecList, getTotalInverterStrings } from '../utils/solarMath'
 type BaseProps = {
   lang: Language;
   isAdmin: boolean;
-  onExportSampleCsv: () => void;
-  onExportCurrentCsv: () => void;
   onResetDefaults: () => Promise<void> | void;
   onOpenRequestModal?: () => void;
 };
@@ -90,14 +86,13 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
     lang,
     mode,
     isAdmin,
-    onExportSampleCsv,
-    onExportCurrentCsv,
     onResetDefaults,
     onOpenRequestModal,
   } = props;
   const labels = t(lang);
 
   const [query, setQuery] = useState('');
+  const [selectedBrand, setSelectedBrand] = useState<string>('__ALL__');
   const [showImport, setShowImport] = useState(false);
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [csvPaste, setCsvPaste] = useState('');
@@ -127,28 +122,58 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
     setEditingInverter(inv);
   };
 
+  const normalizeBrandKey = (raw?: string) => (raw || '').trim().toLowerCase() || '__other__';
+  const displayBrandLabel = (raw?: string) => (raw || '').trim() || 'Other';
+
+  const brandOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const item of props.items) {
+      const key = normalizeBrandKey(item.manufacturer);
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { key, label: displayBrandLabel(item.manufacturer), count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [props.items]);
+
+  const effectiveBrand =
+    selectedBrand === '__ALL__' || brandOptions.some((b) => b.key === selectedBrand)
+      ? selectedBrand
+      : '__ALL__';
+
   const filteredPanels = useMemo(() => {
     if (props.mode !== 'panels') return [];
     const q = query.trim().toLowerCase();
-    if (!q) return props.items;
-    return props.items.filter(
-      (p) =>
+    return props.items.filter((p) => {
+      if (effectiveBrand !== '__ALL__' && normalizeBrandKey(p.manufacturer) !== effectiveBrand) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         p.manufacturer.toLowerCase().includes(q) ||
         p.model.toLowerCase().includes(q) ||
         (p.cellType || '').toLowerCase().includes(q)
-    );
-  }, [props.mode, props.items, query]);
+      );
+    });
+  }, [props.mode, props.items, effectiveBrand, query]);
 
   const filteredInverters = useMemo(() => {
     if (props.mode !== 'inverters') return [];
     const q = query.trim().toLowerCase();
-    if (!q) return props.items;
-    return props.items.filter(
-      (inv) =>
+    return props.items.filter((inv) => {
+      if (effectiveBrand !== '__ALL__' && normalizeBrandKey(inv.manufacturer) !== effectiveBrand) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         inv.manufacturer.toLowerCase().includes(q) ||
         inv.model.toLowerCase().includes(q)
-    );
-  }, [props.mode, props.items, query]);
+      );
+    });
+  }, [props.mode, props.items, effectiveBrand, query]);
 
   const handleProcessCsvText = async (rawText: string) => {
     setImportErrors([]);
@@ -302,47 +327,19 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
   const title =
     mode === 'panels'
       ? lang === 'my'
-        ? 'Solar ချပ် Cloud Specification Database (CSV)'
-        : 'Cloud Solar Panel Specification Database'
+        ? 'Solar ချပ် Specification Database'
+        : 'Solar Panel Specification Database'
       : lang === 'my'
-        ? 'Inverter Cloud Specification Database (CSV)'
-        : 'Cloud Inverter Specification Database';
-
-  const subtitle =
-    mode === 'panels'
-      ? lang === 'my'
-        ? 'Admin မှ CSV တင်လိုက်သည်နှင့် User များအားလုံးထံ Real-time ချက်ချင်း Update ဖြစ်ပါသည်။'
-        : 'Admin CSV uploads publish immediately to Cloud Firestore and sync live to every user.'
-      : lang === 'my'
-        ? 'Admin မှ Inverter MPPT/Voc စာရင်းတင်လိုက်သည်နှင့် User အားလုံးထံ ချက်ချင်းရောက်ရှိပါသည်။'
-        : 'Manage shared inverter MPPT voltage windows and current limits synced live to all users.';
+        ? 'Inverter Specification Database'
+        : 'Inverter Specification Database';
 
   return (
     <div className="space-y-6">
       {/* Header & CSV Action Bar */}
       <section className="bg-white border border-slate-200 rounded-xl p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-            <p className="text-sm text-slate-600 mt-1">{subtitle}</p>
-          </div>
+          <h1 className="text-xl font-bold text-slate-900">{title}</h1>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onExportSampleCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-amber-600 text-white rounded-md hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              {mode === 'panels' ? labels.exportPanelSample : labels.exportInverterSample}
-            </button>
-            <button
-              type="button"
-              onClick={onExportCurrentCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-300 bg-white text-slate-800 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Download className="w-4 h-4" />
-              {labels.exportDbCsv}
-            </button>
 
             {isAdmin ? (
               <>
@@ -506,23 +503,43 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
       {/* Search + Table */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                lang === 'my'
-                  ? 'Brand သို့မဟုတ် Model အမည်ဖြင့် ရှာဖွေရန်...'
-                  : 'Search by manufacturer or model...'
-              }
-              className="w-full h-9 pl-9 pr-3 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
-            />
+          <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-[240px]">
+            <select
+              aria-label={lang === 'my' ? 'Brand ရွေးရန်' : 'Filter by Brand'}
+              value={effectiveBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              className="h-9 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-amber-600 shrink-0"
+            >
+              <option value="__ALL__">
+                {labels.allBrands} ({props.items.length})
+              </option>
+              {brandOptions.map((b) => (
+                <option key={b.key} value={b.key}>
+                  {b.label} ({b.count})
+                </option>
+              ))}
+            </select>
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  lang === 'my'
+                    ? 'Model အမည်ဖြင့် ရှာဖွေရန်...'
+                    : 'Search by model name...'
+                }
+                className="w-full h-9 pl-9 pr-3 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+              />
+            </div>
           </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-500">
             <span className="tabular-nums">
+              {effectiveBrand !== '__ALL__' || query.trim()
+                ? `${mode === 'panels' ? filteredPanels.length : filteredInverters.length} / `
+                : ''}
               {props.items.length}{' '}
               {mode === 'panels'
                 ? lang === 'my'

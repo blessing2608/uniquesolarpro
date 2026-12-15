@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,16 +9,12 @@ import {
   RotateCcw,
   ShieldAlert,
   Zap,
-  ThermometerSnowflake,
-  ThermometerSun,
 } from 'lucide-react';
-import { CLIMATE_PRESETS } from '../data/defaults';
 import { t } from '../i18n/translations';
 import {
   Inverter,
   Language,
   MpptChannelConfig,
-  SiteClimate,
   SolarPanel,
   StringSizingSummary,
 } from '../types/solar';
@@ -27,7 +23,6 @@ import {
   getTotalInverterStrings,
   resolveChannelStringPanels,
 } from '../utils/solarMath';
-import { VoltageEnvelopeChart } from './VoltageEnvelopeChart';
 import solarArrayHeroImg from '../assets/images/solar_array_hero_1796565359671.jpg';
 
 interface StringSizerWorkspaceProps {
@@ -38,8 +33,6 @@ interface StringSizerWorkspaceProps {
   selectedInverterId: string;
   onSelectPanel: (id: string) => void;
   onSelectInverter: (id: string) => void;
-  climate: SiteClimate;
-  onChangeClimate: (next: SiteClimate) => void;
   mpptConfigs: MpptChannelConfig[];
   onChangeMpptConfigs: (next: MpptChannelConfig[]) => void;
   onAutoFillMppts: () => void;
@@ -58,8 +51,6 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
   selectedInverterId,
   onSelectPanel,
   onSelectInverter,
-  climate,
-  onChangeClimate,
   mpptConfigs,
   onChangeMpptConfigs,
   onAutoFillMppts,
@@ -70,7 +61,13 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
   onExportReport,
 }) => {
   const labels = t(lang);
-  const [inspectedMppt, setInspectedMppt] = useState<number>(1);
+
+  const normalizeBrandKey = (raw?: string) => {
+    const trimmed = (raw || '').trim().toLowerCase();
+    return trimmed || '__other__';
+  };
+
+  const displayBrandLabel = (raw?: string) => (raw || '').trim() || 'Other';
 
   const selectedPanel = useMemo(
     () => panels.find((p) => p.id === selectedPanelId) ?? panels[0] ?? null,
@@ -82,28 +79,93 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
     [inverters, selectedInverterId]
   );
 
-  const activeEval = useMemo(() => {
-    if (!summary || summary.mpptEvaluations.length === 0) return null;
-    return (
-      summary.mpptEvaluations.find((e) => e.mpptIndex === inspectedMppt) ??
-      summary.mpptEvaluations.find((e) => e.stringsCount > 0) ??
-      summary.mpptEvaluations[0]
-    );
-  }, [summary, inspectedMppt]);
-
-  const handleApplyPreset = (presetId: string) => {
-    const preset = CLIMATE_PRESETS.find((p) => p.id === presetId);
-    if (!preset) {
-      onChangeClimate({ ...climate, presetId: 'custom' });
-      return;
+  const panelBrands = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const p of panels) {
+      const key = normalizeBrandKey(p.manufacturer);
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { key, label: displayBrandLabel(p.manufacturer), count: 1 });
+      }
     }
-    onChangeClimate({
-      ...climate,
-      presetId: preset.id,
-      minAmbientTempC: preset.minAmbientTempC,
-      maxAmbientTempC: preset.maxAmbientTempC,
-      cellTempRiseC: preset.cellTempRiseC,
-    });
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [panels]);
+
+  const inverterBrands = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const inv of inverters) {
+      const key = normalizeBrandKey(inv.manufacturer);
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { key, label: displayBrandLabel(inv.manufacturer), count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [inverters]);
+
+  const [panelBrandFilter, setPanelBrandFilter] = useState<string>(() =>
+    selectedPanel ? normalizeBrandKey(selectedPanel.manufacturer) : '__ALL__'
+  );
+  const [inverterBrandFilter, setInverterBrandFilter] = useState<string>(() =>
+    selectedInverter ? normalizeBrandKey(selectedInverter.manufacturer) : '__ALL__'
+  );
+
+  useEffect(() => {
+    if (!selectedPanel) return;
+    const activeBrand = normalizeBrandKey(selectedPanel.manufacturer);
+    if (panelBrandFilter !== '__ALL__' && panelBrandFilter !== activeBrand) {
+      setPanelBrandFilter(activeBrand);
+    }
+  }, [selectedPanel?.id, selectedPanel?.manufacturer]);
+
+  useEffect(() => {
+    if (!selectedInverter) return;
+    const activeBrand = normalizeBrandKey(selectedInverter.manufacturer);
+    if (inverterBrandFilter !== '__ALL__' && inverterBrandFilter !== activeBrand) {
+      setInverterBrandFilter(activeBrand);
+    }
+  }, [selectedInverter?.id, selectedInverter?.manufacturer]);
+
+  const filteredPanelsByBrand = useMemo(() => {
+    const list =
+      panelBrandFilter === '__ALL__'
+        ? [...panels]
+        : panels.filter((p) => normalizeBrandKey(p.manufacturer) === panelBrandFilter);
+    return list.sort((a, b) => a.pmaxW - b.pmaxW || a.model.localeCompare(b.model));
+  }, [panels, panelBrandFilter]);
+
+  const filteredInvertersByBrand = useMemo(() => {
+    const list =
+      inverterBrandFilter === '__ALL__'
+        ? [...inverters]
+        : inverters.filter((i) => normalizeBrandKey(i.manufacturer) === inverterBrandFilter);
+    return list.sort((a, b) => a.acPowerKw - b.acPowerKw || a.model.localeCompare(b.model));
+  }, [inverters, inverterBrandFilter]);
+
+  const handleSelectPanelBrand = (nextBrandKey: string) => {
+    setPanelBrandFilter(nextBrandKey);
+    if (nextBrandKey === '__ALL__') return;
+    const matches = panels
+      .filter((p) => normalizeBrandKey(p.manufacturer) === nextBrandKey)
+      .sort((a, b) => a.pmaxW - b.pmaxW || a.model.localeCompare(b.model));
+    if (matches.length > 0 && (!selectedPanel || normalizeBrandKey(selectedPanel.manufacturer) !== nextBrandKey)) {
+      onSelectPanel(matches[0].id);
+    }
+  };
+
+  const handleSelectInverterBrand = (nextBrandKey: string) => {
+    setInverterBrandFilter(nextBrandKey);
+    if (nextBrandKey === '__ALL__') return;
+    const matches = inverters
+      .filter((i) => normalizeBrandKey(i.manufacturer) === nextBrandKey)
+      .sort((a, b) => a.acPowerKw - b.acPowerKw || a.model.localeCompare(b.model));
+    if (matches.length > 0 && (!selectedInverter || normalizeBrandKey(selectedInverter.manufacturer) !== nextBrandKey)) {
+      onSelectInverter(matches[0].id);
+    }
   };
 
   const updateStringsCount = (mpptIndex: number, nextStringsCount: number) => {
@@ -136,7 +198,6 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         };
       })
     );
-    setInspectedMppt(mpptIndex);
   };
 
   const updateSingleStringPanels = (
@@ -160,7 +221,6 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         };
       })
     );
-    setInspectedMppt(mpptIndex);
   };
 
   const applySeriesToAllActive = (panelsCount: number) => {
@@ -184,8 +244,8 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         </p>
         <p className="text-sm text-slate-500 mt-1 mb-5">
           {lang === 'my'
-            ? 'CSV ဖိုင်ထည့်သွင်းပါ သို့မဟုတ် အသစ်ထည့်ပါ။'
-            : 'Add or import a Solar Panel and Inverter via CSV to begin sizing.'}
+            ? 'Solar ချပ်နှင့် Inverter စာရင်းထဲမှ ရွေးချယ် သို့မဟုတ် ထည့်သွင်းပါ။'
+            : 'Add a Solar Panel and Inverter to begin sizing.'}
         </p>
         <div className="flex items-center justify-center gap-3">
           <button
@@ -218,17 +278,11 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
           />
           <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/60" />
 
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="max-w-2xl">
-              <p className="text-xs font-medium text-amber-400 mb-1">
-                {labels.heroKicker}
-              </p>
               <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white text-balance">
                 {labels.heroTitle}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
-                {labels.heroSubtitle}
-              </p>
             </div>
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
               <button
@@ -365,8 +419,8 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         <div className="space-y-0.5">
           <div className="text-xs font-semibold text-slate-900">
             {lang === 'my'
-              ? 'Max DC Power (Watt) ÷ Solar Watt အရ Inverter တစ်လုံးတွင် အများဆုံးထည့်နိုင်သော Solar အရေအတွက်'
-              : 'Max Solar Panels per Inverter (Max DC Power W ÷ Panel Pmax W)'}
+              ? 'Max DC ÷ Solar Watt (အများဆုံး Solar အချပ်ရေ)'
+              : 'Max Panels per Inverter (Max DC ÷ Panel Watt)'}
           </div>
           <div className="text-xs text-slate-500 font-mono tabular-nums">
             {selectedInverter.maxDcPowerW.toLocaleString()} W ÷ {selectedPanel.pmaxW} W ={' '}
@@ -397,26 +451,20 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         </div>
       </section>
 
-      {/* Two-Column Equipment + Climate Configuration */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Equipment Selection */}
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
-          <div className="space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-slate-900">
-                {labels.equipmentTitle}
-              </h2>
-            </div>
+      {/* Section 1: Equipment Selection (Full-Width 2-Column) */}
+      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+        <h2 className="text-base font-semibold text-slate-900">
+          {labels.equipmentTitle}
+        </h2>
 
-            {/* Solar Panel Selector */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+
+            {/* Solar Panel Selector (Brand + Model) */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="panel-select"
-                  className="text-xs font-medium text-slate-700"
-                >
+                <span className="text-xs font-medium text-slate-700">
                   {labels.selectPanel}
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={onOpenPanelDb}
@@ -426,18 +474,54 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                   {labels.managePanels}
                 </button>
               </div>
-              <select
-                id="panel-select"
-                value={selectedPanel.id}
-                onChange={(e) => onSelectPanel(e.target.value)}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
-              >
-                {panels.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.manufacturer} {p.model} ({p.pmaxW}W · Voc {p.vocV}V · Vmp {p.vmpV}V)
-                  </option>
-                ))}
-              </select>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="panel-brand-select"
+                    className="block text-[11px] font-medium text-slate-500 mb-1"
+                  >
+                    {labels.selectPanelBrand}
+                  </label>
+                  <select
+                    id="panel-brand-select"
+                    value={panelBrandFilter}
+                    onChange={(e) => handleSelectPanelBrand(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
+                  >
+                    <option value="__ALL__">
+                      {labels.allBrands} ({panels.length})
+                    </option>
+                    {panelBrands.map((b) => (
+                      <option key={b.key} value={b.key}>
+                        {b.label} ({b.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-7">
+                  <label
+                    htmlFor="panel-select"
+                    className="block text-[11px] font-medium text-slate-500 mb-1"
+                  >
+                    {labels.selectPanelModel}
+                  </label>
+                  <select
+                    id="panel-select"
+                    value={selectedPanel.id}
+                    onChange={(e) => onSelectPanel(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
+                  >
+                    {filteredPanelsByBrand.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {panelBrandFilter === '__ALL__'
+                          ? `${p.manufacturer} — ${p.model}`
+                          : p.model}{' '}
+                        ({p.pmaxW}W · Voc {p.vocV}V · Vmp {p.vmpV}V)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 pt-1 text-xs tabular-nums">
                 <div className="py-1.5 border-b border-slate-100">
@@ -479,15 +563,12 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Inverter Selector */}
-            <div className="space-y-2 pt-2 border-t border-slate-100">
+            {/* Inverter Selector (Brand + Model) */}
+            <div className="space-y-2 pt-4 border-t border-slate-100 lg:pt-0 lg:border-t-0 lg:border-l lg:pl-6">
               <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="inverter-select"
-                  className="text-xs font-medium text-slate-700"
-                >
+                <span className="text-xs font-medium text-slate-700">
                   {labels.selectInverter}
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={onOpenInverterDb}
@@ -497,19 +578,55 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                   {labels.manageInverters}
                 </button>
               </div>
-              <select
-                id="inverter-select"
-                value={selectedInverter.id}
-                onChange={(e) => onSelectInverter(e.target.value)}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
-              >
-                {inverters.map((inv) => (
-                  <option key={inv.id} value={inv.id}>
-                    {inv.manufacturer} {inv.model} ({inv.acPowerKw}kW · {inv.mpptCount} MPPT ·{' '}
-                    {inv.mpptMinV}-{inv.mpptMaxV}V / Max {inv.maxDcVoltageV}V)
-                  </option>
-                ))}
-              </select>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="inverter-brand-select"
+                    className="block text-[11px] font-medium text-slate-500 mb-1"
+                  >
+                    {labels.selectInverterBrand}
+                  </label>
+                  <select
+                    id="inverter-brand-select"
+                    value={inverterBrandFilter}
+                    onChange={(e) => handleSelectInverterBrand(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
+                  >
+                    <option value="__ALL__">
+                      {labels.allBrands} ({inverters.length})
+                    </option>
+                    {inverterBrands.map((b) => (
+                      <option key={b.key} value={b.key}>
+                        {b.label} ({b.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-7">
+                  <label
+                    htmlFor="inverter-select"
+                    className="block text-[11px] font-medium text-slate-500 mb-1"
+                  >
+                    {labels.selectInverterModel}
+                  </label>
+                  <select
+                    id="inverter-select"
+                    value={selectedInverter.id}
+                    onChange={(e) => onSelectInverter(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
+                  >
+                    {filteredInvertersByBrand.map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inverterBrandFilter === '__ALL__'
+                          ? `${inv.manufacturer} — ${inv.model}`
+                          : inv.model}{' '}
+                        ({inv.acPowerKw}kW · {inv.mpptCount} MPPT · {inv.mpptMinV}-{inv.mpptMaxV}V / Max{' '}
+                        {inv.maxDcVoltageV}V)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 pt-1 text-xs tabular-nums">
                 <div className="py-1.5 border-b border-slate-100">
@@ -571,190 +688,8 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                 </div>
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* Climate & Safe-Site Temperature Parameters */}
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                {labels.climateTitle}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">{labels.climateSubtitle}</p>
-            </div>
-
-            {/* Climate Presets */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {CLIMATE_PRESETS.map((preset) => {
-                const active = climate.presetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleApplyPreset(preset.id)}
-                    className={`text-left px-3 py-2 rounded-md border text-xs transition-colors ${
-                      active
-                        ? 'border-amber-600 bg-amber-50/70 text-slate-900 font-medium'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="truncate font-medium">
-                      {lang === 'my' ? preset.nameMy : preset.nameEn}
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono mt-0.5 tabular-nums">
-                      Min {preset.minAmbientTempC}°C · Max {preset.maxAmbientTempC}°C
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Numeric Climate Controls */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-              <div>
-                <label
-                  htmlFor="min-temp"
-                  className="block text-xs font-medium text-slate-700 mb-1"
-                >
-                  {labels.minAmbient}
-                </label>
-                <input
-                  id="min-temp"
-                  type="number"
-                  min={-40}
-                  max={35}
-                  step={1}
-                  value={climate.minAmbientTempC}
-                  onChange={(e) =>
-                    onChangeClimate({
-                      ...climate,
-                      presetId: 'custom',
-                      minAmbientTempC: Number(e.target.value),
-                    })
-                  }
-                  className="w-full h-9 px-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="max-temp"
-                  className="block text-xs font-medium text-slate-700 mb-1"
-                >
-                  {labels.maxAmbient}
-                </label>
-                <input
-                  id="max-temp"
-                  type="number"
-                  min={15}
-                  max={60}
-                  step={1}
-                  value={climate.maxAmbientTempC}
-                  onChange={(e) =>
-                    onChangeClimate({
-                      ...climate,
-                      presetId: 'custom',
-                      maxAmbientTempC: Number(e.target.value),
-                    })
-                  }
-                  className="w-full h-9 px-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="cell-rise"
-                  className="block text-xs font-medium text-slate-700 mb-1"
-                >
-                  {labels.mountingType}
-                </label>
-                <select
-                  id="cell-rise"
-                  value={climate.cellTempRiseC}
-                  onChange={(e) =>
-                    onChangeClimate({
-                      ...climate,
-                      presetId: 'custom',
-                      cellTempRiseC: Number(e.target.value),
-                    })
-                  }
-                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
-                >
-                  <option value={20}>+20°C (Open Ground)</option>
-                  <option value={25}>+25°C (Elevated Roof)</option>
-                  <option value={30}>+30°C (Flush Roof)</option>
-                  <option value={35}>+35°C (Tight / BIPV)</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="voc-margin"
-                  className="block text-xs font-medium text-slate-700 mb-1"
-                >
-                  {labels.vocMargin}
-                </label>
-                <input
-                  id="voc-margin"
-                  type="number"
-                  min={0}
-                  max={15}
-                  step={0.5}
-                  value={climate.vocSafetyMarginPct}
-                  onChange={(e) =>
-                    onChangeClimate({
-                      ...climate,
-                      vocSafetyMarginPct: Math.max(0, Math.min(15, Number(e.target.value))),
-                    })
-                  }
-                  className="w-full h-9 px-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
-                />
-              </div>
-            </div>
-
-            {/* Live Thermal Derating Output */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100 text-xs">
-              <div className="flex items-start gap-2.5">
-                <ThermometerSnowflake className="w-4 h-4 text-sky-700 mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-slate-500">
-                    {lang === 'my'
-                      ? `အအေးဆုံးချိန် (${summary.tCellColdC}°C) Voc / ချပ်`
-                      : `Cold Voc @ ${summary.tCellColdC}°C (per panel)`}
-                  </div>
-                  <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
-                    {summary.panelVocColdV.toFixed(2)} V{' '}
-                    <span className="text-slate-500 font-normal">
-                      (STC {selectedPanel.vocV}V →{' '}
-                      {summary.panelVocColdV >= selectedPanel.vocV ? '+' : ''}
-                      {((summary.panelVocColdV / selectedPanel.vocV - 1) * 100).toFixed(1)}%)
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5">
-                <ThermometerSun className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-slate-500">
-                    {lang === 'my'
-                      ? `အပူဆုံး Cell (${summary.tCellHotC}°C) Vmp / ချပ်`
-                      : `Hot Vmp @ ${summary.tCellHotC}°C cell (per panel)`}
-                  </div>
-                  <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
-                    {summary.panelVmpHotV.toFixed(2)} V{' '}
-                    <span className="text-slate-500 font-normal">
-                      (STC {selectedPanel.vmpV}V →{' '}
-                      {((summary.panelVmpHotV / selectedPanel.vmpV - 1) * 100).toFixed(1)}%)
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       {/* Section 3: Calculated Safe String Limits Strip */}
       <section className="bg-white border border-slate-200 rounded-lg p-5">
@@ -835,23 +770,12 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         </div>
       </section>
 
-      {/* Visual Voltage Envelope */}
-      <VoltageEnvelopeChart
-        inverter={selectedInverter}
-        effectiveMaxDcVoltageV={summary.effectiveMaxDcVoltageV}
-        activeEval={activeEval}
-        lang={lang}
-      />
-
-      {/* Section 4: Per-MPPT String Allocation */}
+      {/* Section 3: Per-MPPT String Allocation */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              {labels.mpptBuilderTitle}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">{labels.mpptBuilderSubtitle}</p>
-          </div>
+          <h2 className="text-base font-semibold text-slate-900">
+            {labels.mpptBuilderTitle}
+          </h2>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
@@ -875,17 +799,11 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 lg:hidden">
           {summary.mpptEvaluations.map((ev) => {
             const cfg = mpptConfigs.find((c) => c.mpptIndex === ev.mpptIndex);
-            const isInspected = activeEval?.mpptIndex === ev.mpptIndex;
 
             return (
               <div
                 key={`card-${ev.mpptIndex}`}
-                onClick={() => setInspectedMppt(ev.mpptIndex)}
-                className={`rounded-lg border p-4 space-y-3 transition-colors ${
-                  isInspected
-                    ? 'border-amber-500 bg-amber-50/35'
-                    : 'border-slate-200 bg-white'
-                }`}
+                className="rounded-lg border border-slate-200 bg-white p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1141,15 +1059,11 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
             <tbody className="divide-y divide-slate-100 text-sm">
               {summary.mpptEvaluations.map((ev) => {
                 const cfg = mpptConfigs.find((c) => c.mpptIndex === ev.mpptIndex);
-                const isInspected = activeEval?.mpptIndex === ev.mpptIndex;
 
                 return (
                   <tr
                     key={ev.mpptIndex}
-                    onClick={() => setInspectedMppt(ev.mpptIndex)}
-                    className={`transition-colors cursor-pointer ${
-                      isInspected ? 'bg-amber-50/40' : 'hover:bg-slate-50/80'
-                    }`}
+                    className="transition-colors hover:bg-slate-50/80"
                   >
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-mono font-semibold text-slate-900">
