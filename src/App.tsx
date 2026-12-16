@@ -207,12 +207,15 @@ export default function App() {
   // Real-time Firestore subscriptions for Solar Panels, Inverters, and Site Branding
   useEffect(() => {
     const unsubPanels = subscribeSolarPanels((list) => {
+      setCloudConnected(true);
       setCloudPanels(list);
     });
     const unsubInverters = subscribeInverters((list) => {
+      setCloudConnected(true);
       setCloudInverters(list);
     });
     const unsubBranding = subscribeSiteBranding((b) => {
+      setCloudConnected(true);
       setBrandingLoaded(true);
       if (b) setBranding(b);
     });

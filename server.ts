@@ -545,7 +545,7 @@ async function sendTelegramMessage(
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return;
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -556,8 +556,12 @@ async function sendTelegramMessage(
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     });
-  } catch {
-    // Ignore transient Telegram network errors
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.error(`[Telegram] sendMessage failed (${res.status}): ${errBody.slice(0, 300)}`);
+    }
+  } catch (err) {
+    console.error('[Telegram] sendMessage network error:', err instanceof Error ? err.message : err);
   }
 }
 
@@ -1188,11 +1192,138 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
 
 let pollingOffset = 0;
 let pollingTimer: ReturnType<typeof setTimeout> | null = null;
+let pollingInFlight = false;
 let webhookActive = false;
+let lastTransportCheckAt = 0;
+
+function stopPollingLoop(): void {
+  if (pollingTimer) {
+    clearTimeout(pollingTimer);
+    pollingTimer = null;
+  }
+}
+
+function scheduleNextPoll(delayMs = 1500): void {
+  stopPollingLoop();
+  if (webhookActive) return;
+  pollingTimer = setTimeout(() => {
+    void startTelegramPollingIfReady();
+  }, delayMs);
+}
+
+async function isWebhookEndpointReachable(webhookUrl: string): Promise<{
+  reachable: boolean;
+  reason?: string;
+}> {
+  try {
+    const parsed = new URL(webhookUrl);
+    if (parsed.hostname.startsWith('ais-dev-')) {
+      return {
+        reachable: false,
+        reason:
+          'AI Studio preview URLs (ais-dev-*) require browser sign-in and redirect Telegram POSTs to /__cookie_check.html. Live Polling mode must be used instead.',
+      };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const probeRes = await fetch(webhookUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (probeRes.status === 403 || probeRes.status === 200) {
+      return { reachable: true };
+    }
+    return {
+      reachable: false,
+      reason: `Endpoint returned HTTP ${probeRes.status} (redirect/proxy blocked) instead of reaching the bot webhook handler.`,
+    };
+  } catch (err) {
+    return {
+      reachable: false,
+      reason: err instanceof Error ? err.message : 'Unable to reach webhook URL.',
+    };
+  }
+}
+
+async function getTelegramWebhookStatus(): Promise<{
+  url: string;
+  lastErrorMessage: string;
+  pendingUpdateCount: number;
+}> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return { url: '', lastErrorMessage: '', pendingUpdateCount: 0 };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return { url: '', lastErrorMessage: '', pendingUpdateCount: 0 };
+    const data = (await res.json()) as {
+      ok?: boolean;
+      result?: { url?: string; last_error_message?: string; pending_update_count?: number };
+    };
+    return {
+      url: data.result?.url || '',
+      lastErrorMessage: data.result?.last_error_message || '',
+      pendingUpdateCount: Number(data.result?.pending_update_count || 0),
+    };
+  } catch {
+    return { url: '', lastErrorMessage: '', pendingUpdateCount: 0 };
+  }
+}
+
+async function clearTelegramWebhookAndStartPolling(): Promise<boolean> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return false;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/deleteWebhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ drop_pending_updates: false }),
+    });
+    const data = (await res.json()) as { ok?: boolean };
+    if (res.ok && data.ok) {
+      webhookActive = false;
+      scheduleNextPoll(250);
+      return true;
+    }
+  } catch {
+    // Ignore transient network failure
+  }
+  return false;
+}
+
+async function bootstrapTelegramTransport(): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return;
+  lastTransportCheckAt = Date.now();
+  const info = await getTelegramWebhookStatus();
+  if (info.url) {
+    const reach = await isWebhookEndpointReachable(info.url);
+    if (!reach.reachable) {
+      console.warn(
+        `[Telegram] Existing webhook "${info.url}" is unreachable (${reach.reason || 'blocked'}). Switching to Live Polling mode...`
+      );
+      await clearTelegramWebhookAndStartPolling();
+      return;
+    }
+    webhookActive = true;
+    stopPollingLoop();
+    console.log(`[Telegram] Verified reachable webhook mode active: ${info.url}`);
+    return;
+  }
+  webhookActive = false;
+  scheduleNextPoll(200);
+}
 
 async function startTelegramPollingIfReady(): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  if (!token || webhookActive) return;
+  if (!token || webhookActive || pollingInFlight) return;
+  pollingInFlight = true;
 
   try {
     const allowed = encodeURIComponent(JSON.stringify(['message', 'callback_query']));
@@ -1208,16 +1339,23 @@ async function startTelegramPollingIfReady(): Promise<void> {
         }
       }
     } else if (res.status === 409) {
+      // A webhook is registered on Telegram; verify if it's an unreachable preview URL and clear it automatically
+      if (Date.now() - lastTransportCheckAt > 15_000) {
+        pollingInFlight = false;
+        await bootstrapTelegramTransport();
+        return;
+      }
       webhookActive = true;
+      pollingInFlight = false;
+      stopPollingLoop();
       return;
     }
   } catch {
     // Transient network retry
   }
 
-  pollingTimer = setTimeout(() => {
-    void startTelegramPollingIfReady();
-  }, 2000);
+  pollingInFlight = false;
+  scheduleNextPoll(1500);
 }
 
 async function startServer(): Promise<void> {
@@ -1488,8 +1626,20 @@ async function startServer(): Promise<void> {
     const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
     const webhookUrl = appUrl ? `${appUrl}/api/telegram/webhook` : '';
     const { publicJwkString } = getAsymmetricSigningKeys();
-    const botUsername = hasToken ? await getTelegramBotUsername() : '';
+    const [botUsername, tgWebhook] = await Promise.all([
+      hasToken ? getTelegramBotUsername() : Promise.resolve(''),
+      hasToken
+        ? getTelegramWebhookStatus()
+        : Promise.resolve({ url: '', lastErrorMessage: '', pendingUpdateCount: 0 }),
+    ]);
     const botInviteLink = botUsername ? `https://t.me/${botUsername}?start=gen_${botInviteToken}` : '';
+    const transportMode = !hasToken
+      ? 'unconfigured'
+      : tgWebhook.url
+        ? tgWebhook.url.includes('ais-dev-')
+          ? 'broken_webhook'
+          : 'webhook'
+        : 'polling';
 
     const recentKeys = Array.from(licenseLedger.values())
       .slice(-30)
@@ -1506,6 +1656,10 @@ async function startServer(): Promise<void> {
       telegramAdminConfigured: hasAdminChat,
       licenseSecretConfigured: hasCustomSecret,
       webhookUrl,
+      transportMode,
+      activeWebhookUrl: tgWebhook.url,
+      telegramLastError: tgWebhook.lastErrorMessage,
+      pendingUpdateCount: tgWebhook.pendingUpdateCount,
       customerAppUrl: getCustomerAppUrl(),
       configuredPublicAppUrl: configuredPublicUrl,
       publicBackendUrl: appUrl,
@@ -1519,7 +1673,22 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Admin: Register Telegram Webhook
+  // Admin: Switch Telegram Bot to Live Polling Mode (clears any broken webhook)
+  app.post('/api/admin/telegram/enable-polling', requireAdminAuth, async (_req: Request, res: Response) => {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) {
+      res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is not set in Secrets.' });
+      return;
+    }
+    const ok = await clearTelegramWebhookAndStartPolling();
+    if (ok) {
+      res.json({ ok: true, mode: 'polling' });
+    } else {
+      res.status(500).json({ error: 'Failed to clear Telegram webhook and start polling.' });
+    }
+  });
+
+  // Admin: Register Telegram Webhook (only when endpoint is publicly reachable without proxy auth)
   app.post('/api/admin/telegram/register-webhook', requireAdminAuth, async (_req: Request, res: Response) => {
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
     const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
@@ -1532,6 +1701,18 @@ async function startServer(): Promise<void> {
       return;
     }
     const webhookUrl = `${appUrl}/api/telegram/webhook`;
+    const reach = await isWebhookEndpointReachable(webhookUrl);
+    if (!reach.reachable) {
+      await clearTelegramWebhookAndStartPolling();
+      res.status(400).json({
+        error:
+          'AI Studio preview URL (ais-dev-*) blocks external Telegram webhooks. Live Polling Mode has been enabled instead so your Bot works immediately!',
+        mode: 'polling',
+        reason: reach.reason,
+      });
+      return;
+    }
+
     try {
       const tgRes = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
         method: 'POST',
@@ -1545,10 +1726,7 @@ async function startServer(): Promise<void> {
       const data = await tgRes.json();
       if (tgRes.ok && (data as { ok?: boolean }).ok) {
         webhookActive = true;
-        if (pollingTimer) {
-          clearTimeout(pollingTimer);
-          pollingTimer = null;
-        }
+        stopPollingLoop();
         res.json({ ok: true, webhookUrl });
       } else {
         res.status(400).json({ error: 'Telegram rejected webhook setup.', details: data });
@@ -1576,7 +1754,7 @@ async function startServer(): Promise<void> {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Unique Solar Design server listening on port ${PORT}`);
     if (process.env.TELEGRAM_BOT_TOKEN?.trim()) {
-      void startTelegramPollingIfReady();
+      void bootstrapTelegramTransport();
     }
   });
 }

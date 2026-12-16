@@ -93,6 +93,10 @@ interface BotStatusResponse {
   telegramAdminConfigured: boolean;
   licenseSecretConfigured: boolean;
   webhookUrl: string;
+  transportMode?: 'polling' | 'webhook' | 'broken_webhook' | 'unconfigured';
+  activeWebhookUrl?: string;
+  telegramLastError?: string;
+  pendingUpdateCount?: number;
   customerAppUrl: string;
   configuredPublicAppUrl?: string;
   publicBackendUrl?: string;
@@ -245,6 +249,23 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     const customUrl =
       serverConfigured || (cloudSaved && !cloudSaved.includes('.run.app') ? cloudSaved : undefined);
 
+    // If local server ledger was reset (e.g. container restart), restore GitHub Pages URL from Firestore to server
+    if (!serverConfigured && cloudSaved && !cloudSaved.includes('.run.app') && !isStaticHostOnly) {
+      void auth.currentUser
+        .getIdToken()
+        .then((token) =>
+          fetch(resolveApiUrl('/api/admin/set-public-url'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ publicAppUrl: cloudSaved }),
+          })
+        )
+        .catch(() => undefined);
+    }
+
     void syncServerLicenseMetadataToCloud({
       uid: auth.currentUser.uid,
       recentKeys: botStatus.recentKeys,
@@ -255,7 +276,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     }).catch(() => {
       // Non-blocking auto-sync
     });
-  }, [isAdmin, user?.uid, botStatus, cloudLicenses]);
+  }, [isAdmin, user?.uid, botStatus, cloudLicenses, branding.customerAppUrl]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -591,10 +612,31 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       headers: { Authorization: `Bearer ${token}` },
     });
     const data = await res.json();
+    await loadBotStatus();
     if (res.ok) {
       onToast(`Webhook registered: ${data.webhookUrl}`);
     } else {
       onToast(data.error || 'Webhook registration failed.');
+    }
+  };
+
+  const handleEnablePolling = async () => {
+    if (!auth.currentUser) return;
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch(resolveApiUrl('/api/admin/telegram/enable-polling'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    await loadBotStatus();
+    if (res.ok) {
+      onToast(
+        lang === 'my'
+          ? 'Telegram Bot Live Polling Mode ပြန်ဖွင့်ပြီးပါပြီ။'
+          : 'Telegram Bot switched to Live Polling mode.'
+      );
+    } else {
+      onToast(data.error || 'Failed to enable polling mode.');
     }
   };
 
@@ -1476,17 +1518,54 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
           {botStatus?.telegramBotConfigured && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs">
-                <span className="text-sky-900 break-all">
-                  Webhook URL: <code className="font-mono">{botStatus.webhookUrl || 'APP_URL needed'}</code>
-                </span>
-                <button
-                  type="button"
-                  onClick={handleRegisterWebhook}
-                  className="px-3 py-1.5 font-medium bg-sky-700 text-white rounded-md hover:bg-sky-800 whitespace-nowrap shrink-0"
-                >
-                  Register Telegram Webhook
-                </button>
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-xs ${
+                  botStatus.transportMode === 'broken_webhook'
+                    ? 'bg-red-50 border-red-200'
+                    : botStatus.transportMode === 'polling'
+                      ? 'bg-emerald-50 border-emerald-200'
+                      : 'bg-sky-50 border-sky-200'
+                }`}
+              >
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <div className="font-semibold text-slate-900">
+                    {botStatus.transportMode === 'broken_webhook'
+                      ? lang === 'my'
+                        ? 'Webhook ပိတ်နေပါသည် — Live Polling ပြန်ဖွင့်ရန် လိုအပ်ပါသည်'
+                        : 'Broken Preview Webhook Detected — Switch to Live Polling'
+                      : botStatus.transportMode === 'webhook'
+                        ? lang === 'my'
+                          ? 'Bot Mode: Webhook Active (24/7)'
+                          : 'Bot Mode: Webhook Active'
+                        : lang === 'my'
+                          ? 'Bot Mode: Live Polling Active (Telegram Bot အသင့်ဖြစ်နေပါပြီ)'
+                          : 'Bot Mode: Live Polling Active (Ready)'}
+                  </div>
+                  <div className="text-[11px] text-slate-600 break-all">
+                    {botStatus.activeWebhookUrl
+                      ? `Webhook: ${botStatus.activeWebhookUrl}`
+                      : `Preview URL: ${botStatus.webhookUrl || 'N/A'}`}
+                    {botStatus.telegramLastError ? ` · Error: ${botStatus.telegramLastError}` : ''}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleEnablePolling}
+                    className="px-3 py-1.5 font-medium bg-emerald-700 text-white rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                  >
+                    {lang === 'my' ? 'Live Polling ဖွင့်မည်' : 'Use Live Polling'}
+                  </button>
+                  {!botStatus.webhookUrl?.includes('ais-dev-') && (
+                    <button
+                      type="button"
+                      onClick={handleRegisterWebhook}
+                      className="px-3 py-1.5 font-medium bg-sky-700 text-white rounded-md hover:bg-sky-800 whitespace-nowrap"
+                    >
+                      Register Telegram Webhook
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Multi-Account Telegram Bot Generator Link Card */}
