@@ -113,21 +113,40 @@ export default function App() {
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [brandingLoaded, setBrandingLoaded] = useState(false);
 
-  const [activatedLicense, setActivatedLicense] = useState<ActivatedLicense | null>(() => {
+  const [initialLicenseSession] = useState<{
+    license: ActivatedLicense | null;
+    lockNotice: LicenseLockNotice | null;
+  }>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.license);
-      if (!raw) return null;
+      if (!raw) return { license: null, lockNotice: null };
       const parsed = JSON.parse(raw) as ActivatedLicense;
       if (parsed.expiresAtIso && new Date(parsed.expiresAtIso).getTime() < Date.now()) {
         localStorage.removeItem(STORAGE_KEYS.license);
-        return null;
+        const expiredDate = parsed.expiresAtIso.slice(0, 10);
+        return {
+          license: null,
+          lockNotice: {
+            reason: 'expired',
+            expiredAtIso: parsed.expiresAtIso,
+            message:
+              lang === 'my'
+                ? `သင်၏ License သက်တမ်း (${expiredDate}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် Viber / Telegram မှတစ်ဆင့် Key အသစ်ဝယ်ယူ၍ သက်တမ်းတိုးပါ။`
+                : `Your license expired on ${expiredDate}. Please purchase a new key via Viber or Telegram to renew.`,
+          },
+        };
       }
-      return parsed;
+      return { license: parsed, lockNotice: null };
     } catch {
-      return null;
+      return { license: null, lockNotice: null };
     }
   });
-  const [lockNotice, setLockNotice] = useState<LicenseLockNotice | null>(null);
+  const [activatedLicense, setActivatedLicense] = useState<ActivatedLicense | null>(
+    () => initialLicenseSession.license
+  );
+  const [lockNotice, setLockNotice] = useState<LicenseLockNotice | null>(
+    () => initialLicenseSession.lockNotice
+  );
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
 
   const isAdmin = Boolean(

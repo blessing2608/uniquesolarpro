@@ -1717,7 +1717,9 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             <div className="flex flex-wrap gap-2">
               {[
                 { label: '1 Month (30d)', days: 30 },
+                { label: '40 Days (40d)', days: 40 },
                 { label: '3 Months (90d)', days: 90 },
+                { label: '120 Days (120d)', days: 120 },
                 { label: '1 Year (365d)', days: 365 },
                 { label: 'Lifetime', days: 36500 },
               ].map((preset) => (

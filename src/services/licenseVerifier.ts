@@ -113,6 +113,7 @@ export function parseLicenseKeyFormat(rawKey: string): ParsedLicenseInfo {
     isExpired = expDate.getTime() < Date.now();
   }
 
+  const dayCodeMatch = planCode.match(/^PRO(\d+)D$/);
   const planName =
     planCode === 'LIFE'
       ? 'Lifetime Pro'
@@ -120,7 +121,9 @@ export function parseLicenseKeyFormat(rawKey: string): ParsedLicenseInfo {
         ? '1-Year Pro'
         : planCode === 'PRO90'
           ? '90-Day Pro'
-          : `${planCode} Pro`;
+          : dayCodeMatch
+            ? `${dayCodeMatch[1]}-Day Pro`
+            : `${planCode} Pro`;
 
   return {
     validFormat: true,
@@ -160,9 +163,9 @@ export async function createCloudLicensePayload(
   const planCode =
     safeDays >= 3650
       ? 'LIFE'
-      : safeDays >= 365
+      : safeDays === 365
         ? 'PRO1Y'
-        : safeDays >= 90
+        : safeDays === 90
           ? 'PRO90'
           : `PRO${safeDays}D`;
 

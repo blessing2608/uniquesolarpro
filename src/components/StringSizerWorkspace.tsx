@@ -515,8 +515,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                       <option key={p.id} value={p.id}>
                         {panelBrandFilter === '__ALL__'
                           ? `${p.manufacturer} — ${p.model}`
-                          : p.model}{' '}
-                        ({p.pmaxW}W · Voc {p.vocV}V · Vmp {p.vmpV}V)
+                          : p.model}
                       </option>
                     ))}
                   </select>
@@ -619,9 +618,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                       <option key={inv.id} value={inv.id}>
                         {inverterBrandFilter === '__ALL__'
                           ? `${inv.manufacturer} — ${inv.model}`
-                          : inv.model}{' '}
-                        ({inv.acPowerKw}kW · {inv.mpptCount} MPPT · {inv.mpptMinV}-{inv.mpptMaxV}V / Max{' '}
-                        {inv.maxDcVoltageV}V)
+                          : inv.model}
                       </option>
                     ))}
                   </select>

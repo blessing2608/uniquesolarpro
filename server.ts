@@ -262,9 +262,9 @@ function generateSignedLicenseKey(
   const planCode =
     safeDays >= 3650
       ? 'LIFE'
-      : safeDays >= 365
+      : safeDays === 365
         ? 'PRO1Y'
-        : safeDays >= 90
+        : safeDays === 90
           ? 'PRO90'
           : `PRO${safeDays}D`;
 
@@ -445,6 +445,7 @@ function verifyAndBindLicenseKey(
     }
   }
 
+  const dayCodeMatch = planCode.match(/^PRO(\d+)D$/);
   const planName =
     planCode === 'LIFE'
       ? 'Lifetime Pro'
@@ -452,7 +453,9 @@ function verifyAndBindLicenseKey(
         ? '1-Year Pro'
         : planCode === 'PRO90'
           ? '90-Day Pro'
-          : `${planCode} Pro`;
+          : dayCodeMatch
+            ? `${dayCodeMatch[1]}-Day Pro`
+            : `${planCode} Pro`;
 
   return {
     valid: true,
@@ -724,7 +727,11 @@ const BOT_QUICK_KEYBOARD = {
   inline_keyboard: [
     [
       { text: '30 Days (1 Dev)', callback_data: 'gen:30:1' },
+      { text: '40 Days (1 Dev)', callback_data: 'gen:40:1' },
+    ],
+    [
       { text: '90 Days (1 Dev)', callback_data: 'gen:90:1' },
+      { text: '120 Days (1 Dev)', callback_data: 'gen:120:1' },
     ],
     [
       { text: '1 Year (1 Dev)', callback_data: 'gen:365:1' },
@@ -861,7 +868,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
         [
           '<b>Bot Access Unlocked!</b>',
           `Account: ${escapeHtml(displayName)} (<code>${escapeHtml(chatIdStr)}</code>)`,
-          'You can now tap the buttons below or use <code>/gen30</code>, <code>/gen90</code>, <code>/gen365</code>, <code>/genlife</code>, or <code>/gen 30 2 Note</code>.',
+          'You can now tap the buttons below or use <code>/gen30</code>, <code>/gen40</code>, <code>/gen90</code>, <code>/gen120</code>, <code>/gen365</code>, <code>/genlife</code>, or <code>/gen 30 2 Note</code>.',
         ].join('\n'),
         BOT_QUICK_KEYBOARD
       );
@@ -888,7 +895,9 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
         '',
         '<b>Commands:</b>',
         '/gen30 [note] — 30-day key (1 device)',
+        '/gen40 [note] — 40-day key (1 device)',
         '/gen90 [note] — 90-day key (1 device)',
+        '/gen120 [note] — 120-day key (1 device)',
         '/gen365 [note] — 1-year key (1 device)',
         '/genlife [note] — Lifetime key (1 device)',
         '/gen &lt;days&gt; [devices] [note] — Custom days &amp; devices (e.g. /gen 30 2 SolarCo)',
@@ -1033,12 +1042,22 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
     return;
   }
 
-  if (cmd === '/gen30' || cmd === '/gen90' || cmd === '/gen365' || cmd === '/genlife' || cmd === '/gen') {
+  if (
+    cmd === '/gen30' ||
+    cmd === '/gen40' ||
+    cmd === '/gen90' ||
+    cmd === '/gen120' ||
+    cmd === '/gen365' ||
+    cmd === '/genlife' ||
+    cmd === '/gen'
+  ) {
     let days = 30;
     let devices = 1;
     let noteParts = args;
 
-    if (cmd === '/gen90') days = 90;
+    if (cmd === '/gen40') days = 40;
+    else if (cmd === '/gen90') days = 90;
+    else if (cmd === '/gen120') days = 120;
     else if (cmd === '/gen365') days = 365;
     else if (cmd === '/genlife') days = 36500;
     else if (cmd === '/gen') {
