@@ -1,4 +1,4 @@
-export type Language = 'en' | 'my';
+export type Language = 'en' | 'my' | 'zh';
 
 export interface SolarPanel {
   id: string;
@@ -48,8 +48,10 @@ export interface ClimatePreset {
   id: string;
   nameEn: string;
   nameMy: string;
+  nameZh: string;
   descriptionEn: string;
   descriptionMy: string;
+  descriptionZh: string;
   minAmbientTempC: number;
   maxAmbientTempC: number;
   cellTempRiseC: number;
@@ -94,6 +96,7 @@ export interface MpptEvaluation {
       | 'OK';
     messageEn: string;
     messageMy: string;
+    messageZh: string;
     level: ValidationSeverity;
   }[];
 }

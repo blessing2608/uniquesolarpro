@@ -9,10 +9,12 @@ import {
   Lock,
   LogIn,
   MessageCircle,
+  Moon,
   PhoneCall,
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { pickLang } from '../i18n/translations';
 import {
   ActivatedLicense,
   Language,
@@ -26,6 +28,7 @@ import solarArrayHeroImg from '../assets/images/solar_array_hero_1796565359671.j
 
 interface LicenseGateProps {
   lang: Language;
+  theme: 'light' | 'dark';
   branding: SiteBranding;
   brandingLoaded?: boolean;
   lockNotice?: LicenseLockNotice | null;
@@ -33,10 +36,12 @@ interface LicenseGateProps {
   onActivateLicense: (lic: ActivatedLicense) => void;
   onAdminSignIn: () => Promise<void>;
   onChangeLang: (lang: Language) => void;
+  onToggleTheme: () => void;
 }
 
 export const LicenseGate: React.FC<LicenseGateProps> = ({
   lang,
+  theme,
   branding,
   brandingLoaded = false,
   lockNotice,
@@ -44,6 +49,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
   onActivateLicense,
   onAdminSignIn,
   onChangeLang,
+  onToggleTheme,
 }) => {
   const [keyInput, setKeyInput] = useState('');
   const [proofSig, setProofSig] = useState<string | undefined>(undefined);
@@ -79,9 +85,12 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
         setErrorReason(data.reason || 'invalid');
         if (data.reason === 'expired') {
           setError(
-            lang === 'my'
-              ? `ဤ License Key သည် သက်တမ်းကုန်ဆုံးသွားပါပြီ (${data.expiresAtIso?.slice(0, 10) || ''})။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုး Key အသစ်ထည့်ပါ။`
-              : data.error || 'This license key has expired. Please renew to continue.'
+            pickLang(
+              lang,
+              data.error || 'This license key has expired. Please renew to continue.',
+              `ဤ License Key သည် သက်တမ်းကုန်ဆုံးသွားပါပြီ (${data.expiresAtIso?.slice(0, 10) || ''})။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုး Key အသစ်ထည့်ပါ။`,
+              `此授权密钥已于 ${data.expiresAtIso?.slice(0, 10) || ''} 过期，请续费并输入新密钥。`
+            )
           );
         } else if (data.reason === 'device_limit') {
           const boundInfo =
@@ -89,29 +98,42 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
               ? ` (${data.boundDeviceLabels.join(', ')})`
               : '';
           setError(
-            lang === 'my'
-              ? `ဤ License Key / Link ကို အခြား Device${boundInfo} တွင် ဝင်ရောက်အသုံးပြုပြီး ဖြစ်ပါသည်။ ခွင့်ပြုထားသော (${data.maxDevices || 1} Device) ပြည့်သွားပြီဖြစ်၍ နောက်ထပ် Device ဖြင့် ဝင်၍မရပါ။ Admin ထံ Device Reset တောင်းဆိုပါ။`
-              : data.error ||
-                `This license key / link is already bound to another device${boundInfo}. Maximum device limit (${data.maxDevices || 1}) reached.`
+            pickLang(
+              lang,
+              data.error ||
+                `This license key / link is already bound to another device${boundInfo}. Maximum device limit (${data.maxDevices || 1}) reached.`,
+              `ဤ License Key / Link ကို အခြား Device${boundInfo} တွင် ဝင်ရောက်အသုံးပြုပြီး ဖြစ်ပါသည်။ ခွင့်ပြုထားသော (${data.maxDevices || 1} Device) ပြည့်သွားပြီဖြစ်၍ နောက်ထပ် Device ဖြင့် ဝင်၍မရပါ။ Admin ထံ Device Reset တောင်းဆိုပါ။`,
+              `此授权密钥/链接已绑定到其他设备${boundInfo}，已达到最大设备数上限（${data.maxDevices || 1} 台），无法在新设备上使用。请联系管理员重置设备绑定。`
+            )
           );
         } else if (data.reason === 'revoked') {
           setError(
-            lang === 'my'
-              ? 'ဤ License Key ကို Admin မှ ပိတ်သိမ်းထားပါသည်။'
-              : 'This license key has been revoked by the administrator.'
+            pickLang(
+              lang,
+              'This license key has been revoked by the administrator.',
+              'ဤ License Key ကို Admin မှ ပိတ်သိမ်းထားပါသည်။',
+              '此授权密钥已被管理员吊销。'
+            )
           );
         } else if (data.reason === 'unverified_offline') {
           setError(
-            lang === 'my'
-              ? 'ဤ Key ကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ (သို့မဟုတ်) အင်တာနက်ချိတ်ဆက်မှု/Cloud Device Lock စစ်ဆေးမှု မအောင်မြင်ပါ။ Telegram Bot မှ "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ (သို့) အင်တာနက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။'
-              : data.error ||
-                'Unable to verify this key or device lock offline. Check internet connection, open the Telegram "1-Click Open" link, or ask Admin to sync keys.'
+            pickLang(
+              lang,
+              data.error ||
+                'Unable to verify this key or device lock offline. Check internet connection, open the Telegram "1-Click Open" link, or ask Admin to sync keys.',
+              'ဤ Key ကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ (သို့မဟုတ်) အင်တာနက်ချိတ်ဆက်မှု/Cloud Device Lock စစ်ဆေးမှု မအောင်မြင်ပါ။ Telegram Bot မှ "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ (သို့) အင်တာနက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။',
+              '无法验证此密钥或设备锁状态：请检查网络连接、直接点击 Telegram 机器人的“一键激活”链接，或联系管理员同步云端密钥。'
+            )
           );
         } else {
           setError(
-            lang === 'my'
-              ? data.error || 'License Key မှားယွင်းနေပါသည်။'
-              : data.error || 'Invalid license key.'
+            data.error ||
+              pickLang(
+                lang,
+                'Invalid license key.',
+                'License Key မှားယွင်းနေပါသည်။',
+                '授权密钥无效，请核对后重试。'
+              )
           );
         }
         return;
@@ -128,9 +150,12 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
       });
     } catch {
       setError(
-        lang === 'my'
-          ? 'License Key စစ်ဆေး၍ မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။'
-          : 'Unable to verify license key.'
+        pickLang(
+          lang,
+          'Unable to verify license key.',
+          'License Key စစ်ဆေး၍ မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။',
+          '无法验证授权密钥，请检查网络连接。'
+        )
       );
     } finally {
       setLoading(false);
@@ -214,7 +239,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
       : null;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex flex-col">
+    <div className="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-white flex flex-col">
       <div className="max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {branding.logoDataUrl ? (
@@ -222,42 +247,78 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
               src={branding.logoDataUrl}
               alt={branding.brandName}
               referrerPolicy="no-referrer"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-md object-contain bg-white/95 p-0.5 shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-md object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
             />
           ) : (
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-md bg-amber-500 flex items-center justify-center text-slate-950 shrink-0">
               <Sun className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
           )}
-          <span className="font-display text-base sm:text-lg font-bold tracking-tight truncate">
+          <span className="font-display text-base sm:text-lg font-bold tracking-tight truncate text-slate-900 dark:text-white">
             {branding.brandName || 'Unique Solar Design'}
           </span>
         </div>
 
-        <div className="inline-flex items-center p-0.5 bg-slate-900 rounded-md border border-slate-800 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => onChangeLang('en')}
-            className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded ${
-              lang === 'en' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'
-            }`}
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition-colors shrink-0"
           >
-            English
+            {theme === 'dark' ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-amber-400" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-slate-700" />
+                <span>Dark</span>
+              </>
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => onChangeLang('my')}
-            className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded ${
-              lang === 'my' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'
-            }`}
-          >
-            မြန်မာ
-          </button>
+
+          <div className="inline-flex items-center p-0.5 bg-white dark:bg-slate-900 rounded-md border border-slate-300 dark:border-slate-800 shrink-0">
+            <button
+              type="button"
+              onClick={() => onChangeLang('en')}
+              className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                lang === 'en'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLang('my')}
+              className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                lang === 'my'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              မြန်မာ
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLang('zh')}
+              className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                lang === 'zh'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              中文
+            </button>
+          </div>
         </div>
       </div>
 
       <div className="flex-1 flex items-center justify-center px-3 sm:px-6 py-4 sm:py-8">
-        <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
           {/* Solar Visual Pane */}
           <div className="md:col-span-5 lg:col-span-6 relative min-h-[190px] sm:min-h-[240px] flex flex-col justify-end p-5 sm:p-6 overflow-hidden bg-slate-900">
             <img
@@ -269,53 +330,69 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/65 to-slate-950/20" />
             <div className="relative z-10 space-y-1.5 sm:space-y-2">
               <p className="text-xs font-medium text-amber-400">
-                {lang === 'my'
-                  ? 'Paid Solar Engineering Software'
-                  : 'Professional PV Engineering Suite'}
+                {pickLang(
+                  lang,
+                  'Professional PV Engineering Suite',
+                  'Paid Solar Engineering Software',
+                  '专业光伏组串工程设计软件'
+                )}
               </p>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white text-balance">
                 {branding.brandName || 'Unique Solar Design'}
               </h1>
               <p className="text-xs text-slate-200 leading-relaxed">
-                {lang === 'my'
-                  ? 'ရာသီဥတု ပူ/အေး အခြေအနေအလိုက် Safe String Size တွက်ချက်ခြင်း နှင့် Cloud Database စနစ်ကို အသုံးပြုရန် License Key ထည့်သွင်းပါ။'
-                  : 'Activate your license key to unlock real-time cloud module catalogs, thermal string sizing, and MPPT array validation.'}
+                {pickLang(
+                  lang,
+                  'Activate your license key to unlock real-time cloud module catalogs, thermal string sizing, and MPPT array validation.',
+                  'ရာသီဥတု ပူ/အေး အခြေအနေအလိုက် Safe String Size တွက်ချက်ခြင်း နှင့် Cloud Database စနစ်ကို အသုံးပြုရန် License Key ထည့်သွင်းပါ။',
+                  '请输入授权密钥以解锁云端组件逆变器数据库、温度修正组串计算及 MPPT 安全校核功能。'
+                )}
               </p>
             </div>
           </div>
 
           {/* License Activation / Renewal Form */}
-          <div className="md:col-span-7 lg:col-span-6 p-5 sm:p-6 lg:p-8 flex flex-col justify-between bg-white text-slate-900">
+          <div className="md:col-span-7 lg:col-span-6 p-5 sm:p-6 lg:p-8 flex flex-col justify-between bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
             <div className="space-y-5">
-              <div className="flex items-center gap-2 text-amber-700 text-xs font-semibold">
+              <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-xs font-semibold">
                 <Lock className="w-4 h-4" />
                 <span>
                   {activeNotice?.reason === 'expired'
-                    ? lang === 'my'
-                      ? 'သက်တမ်းကုန်ဆုံးသွားပါပြီ — သက်တမ်းတိုးပါ'
-                      : 'License Expired — Renewal Required'
-                    : lang === 'my'
-                      ? 'License Key အသက်သွင်းရန်'
-                      : 'License Activation'}
+                    ? pickLang(
+                        lang,
+                        'License Expired — Renewal Required',
+                        'သက်တမ်းကုန်ဆုံးသွားပါပြီ — သက်တမ်းတိုးပါ',
+                        '授权已过期 — 请续费激活'
+                      )
+                    : pickLang(lang, 'License Activation', 'License Key အသက်သွင်းရန်', '软件授权激活')}
                 </span>
               </div>
 
               {activeNotice && (
-                <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-md bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 text-xs text-red-800 dark:text-red-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <div className="font-semibold">
                       {activeNotice.reason === 'expired'
-                        ? lang === 'my'
-                          ? 'သက်တမ်းကုန်ဆုံးသွားပါပြီ (သက်တမ်းတိုးပါ)'
-                          : 'Subscription Expired — Please Renew'
+                        ? pickLang(
+                            lang,
+                            'Subscription Expired — Please Renew',
+                            'သက်တမ်းကုန်ဆုံးသွားပါပြီ (သက်တမ်းတိုးပါ)',
+                            '订阅已过期 — 请续费'
+                          )
                         : activeNotice.reason === 'device_limit'
-                          ? lang === 'my'
-                            ? 'Device Limit ပြည့်သွားပါပြီ'
-                            : 'Device Limit Reached'
-                          : lang === 'my'
-                            ? 'အသုံးပြုခွင့် ငြင်းပယ်ခံရသည်'
-                            : 'Activation Error'}
+                          ? pickLang(
+                              lang,
+                              'Device Limit Reached',
+                              'Device Limit ပြည့်သွားပါပြီ',
+                              '设备数量已达上限'
+                            )
+                          : pickLang(
+                              lang,
+                              'Activation Error',
+                              'အသုံးပြုခွင့် ငြင်းပယ်ခံရသည်',
+                              '激活失败'
+                            )}
                     </div>
                     <p>{activeNotice.message}</p>
                   </div>
@@ -324,13 +401,16 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
 
               <form onSubmit={handleSubmit} className="space-y-3">
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-700">
-                    {lang === 'my'
-                      ? 'Telegram Bot မှ ရရှိသော License Key ထည့်ပါ'
-                      : 'Enter License Key (USD-...)'}
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {pickLang(
+                      lang,
+                      'Enter License Key (USD-...)',
+                      'Telegram Bot မှ ရရှိသော License Key ထည့်ပါ',
+                      '请输入授权密钥 (USD-...)'
+                    )}
                   </span>
                   <div className="relative">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <KeyRound className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={keyInput}
@@ -339,7 +419,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                         setProofSig(undefined);
                       }}
                       placeholder="USD-PRO30D-20270106-D1-..."
-                      className="w-full h-11 pl-9 pr-3 text-sm font-mono uppercase border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+                      className="w-full h-11 pl-9 pr-3 text-sm font-mono uppercase bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                     />
                   </div>
                 </label>
@@ -351,29 +431,34 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                 >
                   <ShieldCheck className="w-4 h-4" />
                   {loading
-                    ? lang === 'my'
-                      ? 'စစ်ဆေးနေသည်...'
-                      : 'Verifying...'
+                    ? pickLang(lang, 'Verifying...', 'စစ်ဆေးနေသည်...', '正在验证...')
                     : activeNotice?.reason === 'expired'
-                      ? lang === 'my'
-                        ? 'Key အသစ်ဖြင့် သက်တမ်းတိုးမည်'
-                        : 'Renew with New Key'
-                      : lang === 'my'
-                        ? 'License Key ဖြင့် ဖွင့်မည်'
-                        : 'Activate License'}
+                      ? pickLang(
+                          lang,
+                          'Renew with New Key',
+                          'Key အသစ်ဖြင့် သက်တမ်းတိုးမည်',
+                          '使用新密钥续费激活'
+                        )
+                      : pickLang(lang, 'Activate License', 'License Key ဖြင့် ဖွင့်မည်', '立即激活')}
                 </button>
               </form>
 
               {(viberContacts.length > 0 || botLink) && (
                 <div className="pt-2 space-y-2">
-                  <div className="text-[11px] font-semibold text-slate-600">
+                  <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     {activeNotice?.reason === 'expired'
-                      ? lang === 'my'
-                        ? 'သက်တမ်းတိုး License Key ဝယ်ယူရန် (နှိပ်တာနဲ့ တန်းပွင့်ပါမည်)'
-                        : 'Renew License Directly via Viber or Telegram'
-                      : lang === 'my'
-                        ? 'License Key ဝယ်ယူရန် ဆက်သွယ်ပါ (နှိပ်တာနဲ့ Viber တန်းပွင့်ပါမည်)'
-                        : 'Get a License Key — Tap to Chat Directly'}
+                      ? pickLang(
+                          lang,
+                          'Renew License Directly via Viber or Telegram',
+                          'သက်တမ်းတိုး License Key ဝယ်ယူရန် (နှိပ်တာနဲ့ တန်းပွင့်ပါမည်)',
+                          '通过 Viber 或 Telegram 联系续费购买'
+                        )
+                      : pickLang(
+                          lang,
+                          'Get a License Key — Tap to Chat Directly',
+                          'License Key ဝယ်ယူရန် ဆက်သွယ်ပါ (နှိပ်တာနဲ့ Viber တန်းပွင့်ပါမည်)',
+                          '购买授权密钥 — 点击直接联系客服'
+                        )}
                   </div>
 
                   {viberContacts.map((contact, idx) => (
@@ -387,9 +472,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                           <span className="truncate">
                             {contact.label.trim()
                               ? contact.label.trim()
-                              : lang === 'my'
-                                ? `Viber ${idx + 1}`
-                                : `Viber ${idx + 1}`}
+                              : `Viber ${idx + 1}`}
                           </span>
                         </span>
                         <span className="inline-flex items-center gap-1.5 font-mono tabular-nums shrink-0">
@@ -400,11 +483,11 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopyPhone(contact.phone, idx)}
-                        title={lang === 'my' ? 'ဖုန်းနံပါတ်ကူးရန်' : 'Copy phone number'}
-                        className="px-2.5 inline-flex items-center justify-center border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 shrink-0"
+                        title={pickLang(lang, 'Copy phone number', 'ဖုန်းနံပါတ်ကူးရန်', '复制电话号码')}
+                        className="px-2.5 inline-flex items-center justify-center border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0"
                       >
                         {copiedIdx === idx ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
@@ -417,59 +500,68 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                       href={botLink}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full h-10 inline-flex items-center justify-center gap-2 text-xs font-medium border border-slate-300 rounded-md text-slate-800 hover:bg-slate-50 transition-colors"
+                      className="w-full h-10 inline-flex items-center justify-center gap-2 text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-md text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
                     >
-                      <MessageCircle className="w-4 h-4 text-sky-600" />
+                      <MessageCircle className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                       {activeNotice?.reason === 'expired'
-                        ? lang === 'my'
-                          ? 'Telegram မှ သက်တမ်းတိုး Key ဝယ်ယူရန်'
-                          : 'Renew License on Telegram'
-                        : lang === 'my'
-                          ? 'Telegram Bot မှ License Key ဝယ်ယူရန်'
-                          : 'Get a License Key on Telegram'}
+                        ? pickLang(
+                            lang,
+                            'Renew License on Telegram',
+                            'Telegram မှ သက်တမ်းတိုး Key ဝယ်ယူရန်',
+                            '通过 Telegram 购买续费密钥'
+                          )
+                        : pickLang(
+                            lang,
+                            'Get a License Key on Telegram',
+                            'Telegram Bot မှ License Key ဝယ်ယူရန်',
+                            '通过 Telegram 机器人获取密钥'
+                          )}
                     </a>
                   )}
                 </div>
               )}
 
-              <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
-                <Laptop className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                <Laptop className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                 <span className="truncate">
-                  {lang === 'my' ? 'လက်ရှိ Device' : 'This Device'}:{' '}
-                  <strong className="font-mono text-slate-700">{deviceLabel}</strong>
+                  {pickLang(lang, 'This Device', 'လက်ရှိ Device', '当前设备')}:{' '}
+                  <strong className="font-mono text-slate-700 dark:text-slate-200">{deviceLabel}</strong>
                 </span>
               </div>
             </div>
 
-            <div className="pt-5 mt-6 border-t border-slate-100 space-y-3">
+            <div className="pt-5 mt-6 border-t border-slate-100 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">
-                  {lang === 'my' ? 'Admin ဖြစ်ပါက:' : 'System Administrator?'}
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {pickLang(lang, 'System Administrator?', 'Admin ဖြစ်ပါက:', '系统管理员？')}
                 </span>
                 <button
                   type="button"
                   onClick={onAdminSignIn}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-md text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  {lang === 'my' ? 'Admin Google Login' : 'Admin Sign In'}
+                  {pickLang(lang, 'Admin Sign In', 'Admin Google Login', '管理员登录')}
                 </button>
               </div>
               {adminAuthError === 'unauthorized-domain' && (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-1.5">
+                <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-[11px] text-amber-950 dark:text-amber-200 space-y-1.5">
                   <div className="font-bold">
-                    {lang === 'my'
-                      ? `Firebase Console -> Authorized domains တွင် "${window.location.hostname}" ကို ထည့်ပေးပါ`
-                      : `Add "${window.location.hostname}" to Firebase Console -> Authorized domains`}
+                    {pickLang(
+                      lang,
+                      `Add "${window.location.hostname}" to Firebase Console -> Authorized domains`,
+                      `Firebase Console -> Authorized domains တွင် "${window.location.hostname}" ကို ထည့်ပေးပါ`,
+                      `请将 "${window.location.hostname}" 添加至 Firebase Console -> Authorized domains`
+                    )}
                   </div>
                   <a
                     href="https://console.firebase.google.com/project/intense-nova-1mbw7/authentication/settings"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-amber-800 underline font-semibold"
+                    className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300 underline font-semibold"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    {lang === 'my' ? 'Firebase Console ဖွင့်ရန်' : 'Open Firebase Console'}
+                    {pickLang(lang, 'Open Firebase Console', 'Firebase Console ဖွင့်ရန်', '打开 Firebase Console')}
                   </a>
                 </div>
               )}

@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Calculator,
+  Cpu,
   Download,
+  Home,
   Languages,
+  Layers,
   LogIn,
+  Menu,
   MessageSquarePlus,
+  Moon,
   Shield,
   Sun,
+  X,
+  Zap,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { AdminControlPanel } from './components/AdminControlPanel';
+import { ComingSoonView } from './components/ComingSoonView';
 import { CustomerRequestModal } from './components/CustomerRequestModal';
 import { DatabaseManager } from './components/DatabaseManager';
 import { LicenseGate } from './components/LicenseGate';
@@ -20,7 +29,7 @@ import {
   DEFAULT_SOLAR_PANELS,
 } from './data/defaults';
 import { auth, googleProvider, testFirestoreConnection } from './firebase';
-import { t } from './i18n/translations';
+import { pickLang, t } from './i18n/translations';
 import {
   ADMIN_EMAIL,
   batchUploadInvertersCloud,
@@ -62,10 +71,19 @@ import {
 } from './utils/csv';
 import { buildAutoMpptConfigs, calculateStringSizing } from './utils/solarMath';
 
-type ActiveTab = 'sizing' | 'panels' | 'inverters' | 'admin';
+type ActiveTab =
+  | 'sizing'
+  | 'load'
+  | 'ground-mount'
+  | 'roof-mount'
+  | 'panels'
+  | 'inverters'
+  | 'admin';
+type ThemeMode = 'light' | 'dark';
 
 const STORAGE_KEYS = {
   lang: 'usd_lang_v1',
+  theme: 'usd_theme_v1',
   license: 'usd_activated_license_v1',
 };
 
@@ -89,11 +107,21 @@ const hasAdminPortalUrl = (): boolean => {
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     try {
-      return localStorage.getItem(STORAGE_KEYS.lang) === 'my' ? 'my' : 'en';
+      const saved = localStorage.getItem(STORAGE_KEYS.lang);
+      if (saved === 'my' || saved === 'zh' || saved === 'en') return saved;
+      return 'en';
     } catch {
       return 'en';
     }
   });
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.theme) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   const [adminPortalRequested, setAdminPortalRequested] = useState<boolean>(() =>
     hasAdminPortalUrl()
@@ -101,6 +129,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     hasAdminPortalUrl() ? 'admin' : 'sizing'
   );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudConnected, setCloudConnected] = useState(false);
@@ -129,10 +158,12 @@ export default function App() {
           lockNotice: {
             reason: 'expired',
             expiredAtIso: parsed.expiresAtIso,
-            message:
-              lang === 'my'
-                ? `သင်၏ License သက်တမ်း (${expiredDate}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် Viber / Telegram မှတစ်ဆင့် Key အသစ်ဝယ်ယူ၍ သက်တမ်းတိုးပါ။`
-                : `Your license expired on ${expiredDate}. Please purchase a new key via Viber or Telegram to renew.`,
+            message: pickLang(
+              lang,
+              `Your license expired on ${expiredDate}. Please purchase a new key via Viber or Telegram to renew.`,
+              `သင်၏ License သက်တမ်း (${expiredDate}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် Viber / Telegram မှတစ်ဆင့် Key အသစ်ဝယ်ယူ၍ သက်တမ်းတိုးပါ။`,
+              `您的授权许可已于 ${expiredDate} 到期。请通过 Viber 或 Telegram 购买新密钥续费。`
+            ),
           },
         };
       }
@@ -402,10 +433,12 @@ export default function App() {
         lockOut({
           reason: 'expired',
           expiredAtIso: activatedLicense.expiresAtIso,
-          message:
-            lang === 'my'
-              ? `သင်၏ License သက်တမ်း (${activatedLicense.expiresAtIso.slice(0, 10)}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။`
-              : `Your license expired on ${activatedLicense.expiresAtIso.slice(0, 10)}. Please renew to continue.`,
+          message: pickLang(
+            lang,
+            `Your license expired on ${activatedLicense.expiresAtIso.slice(0, 10)}. Please renew to continue.`,
+            `သင်၏ License သက်တမ်း (${activatedLicense.expiresAtIso.slice(0, 10)}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။`,
+            `您的授权许可已于 ${activatedLicense.expiresAtIso.slice(0, 10)} 到期，请续费后继续使用。`
+          ),
         });
         return;
       }
@@ -425,18 +458,33 @@ export default function App() {
             expiredAtIso: data.expiresAtIso,
             message:
               data.reason === 'expired'
-                ? lang === 'my'
-                  ? 'သင်၏ License သက်တမ်းကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။'
-                  : data.error || 'License expired. Please renew.'
+                ? pickLang(
+                    lang,
+                    data.error || 'License expired. Please renew.',
+                    'သင်၏ License သက်တမ်းကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။',
+                    '授权许可已过期，请续费后继续使用。'
+                  )
                 : data.reason === 'revoked'
-                  ? lang === 'my'
-                    ? 'ဤ License Key ကို Admin မှ ပိတ်သိမ်းထားပါသည်။'
-                    : 'This license key was revoked by the administrator.'
+                  ? pickLang(
+                      lang,
+                      'This license key was revoked by the administrator.',
+                      'ဤ License Key ကို Admin မှ ပိတ်သိမ်းထားပါသည်။',
+                      '此授权密钥已被管理员吊销。'
+                    )
                   : data.reason === 'device_limit'
-                    ? lang === 'my'
-                      ? `ဤ License Key ကို အခြား Device တွင် အသုံးပြုထားပြီး ဖြစ်ပါသည် (သို့) Admin မှ Device Reset ပြုလုပ်လိုက်ပါပြီ (${data.maxDevices || 1} Device Limit)။`
-                      : data.error || 'This license is locked to another device or was reset by the administrator.'
-                    : data.error || 'License is no longer valid.',
+                    ? pickLang(
+                        lang,
+                        data.error || 'This license is locked to another device or was reset by the administrator.',
+                        `ဤ License Key ကို အခြား Device တွင် အသုံးပြုထားပြီး ဖြစ်ပါသည် (သို့) Admin မှ Device Reset ပြုလုပ်လိုက်ပါပြီ (${data.maxDevices || 1} Device Limit)။`,
+                        `此授权密钥已绑定到其他设备或已被管理员重置（设备上限 ${data.maxDevices || 1} 台）。`
+                      )
+                    : data.error ||
+                      pickLang(
+                        lang,
+                        'License is no longer valid.',
+                        'License သည် တရားဝင်ခြင်း မရှိတော့ပါ။',
+                        '授权许可已失效。'
+                      ),
           });
           return;
         }
@@ -468,6 +516,26 @@ export default function App() {
       // Ignore storage issues
     }
   }, [lang]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(STORAGE_KEYS.theme, theme);
+    } catch {
+      // Ignore storage issues
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
 
   // Sync document title with uploaded brandName
   useEffect(() => {
@@ -527,9 +595,12 @@ export default function App() {
     if (!selectedPanel || !selectedInverter) return;
     setMpptConfigs(buildAutoMpptConfigs(selectedPanel, selectedInverter, climate));
     showToast(
-      lang === 'my'
-        ? 'ရာသီဥတုနှင့် ကိုက်ညီသော အကောင်းဆုံး MPPT String များ ဖြည့်သွင်းပြီးပါပြီ။'
-        : 'Populated safe optimal strings across MPPT channels.'
+      pickLang(
+        lang,
+        'Populated safe optimal strings across MPPT channels.',
+        'ရာသီဥတုနှင့် ကိုက်ညီသော အကောင်းဆုံး MPPT String များ ဖြည့်သွင်းပြီးပါပြီ။',
+        '已自动填充适配各 MPPT 通道的安全组串方案。'
+      )
     );
   };
 
@@ -578,9 +649,12 @@ export default function App() {
       if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
         setAdminAuthError('unauthorized-domain');
         showToast(
-          lang === 'my'
-            ? `Domain (${window.location.hostname}) ကို Firebase Console -> Authentication -> Authorized domains တွင် ထည့်ပေးရပါမည်။`
-            : `Add ${window.location.hostname} to Firebase Console -> Authentication -> Authorized domains.`
+          pickLang(
+            lang,
+            `Add ${window.location.hostname} to Firebase Console -> Authentication -> Authorized domains.`,
+            `Domain (${window.location.hostname}) ကို Firebase Console -> Authentication -> Authorized domains တွင် ထည့်ပေးရပါမည်။`,
+            `请将域名 ${window.location.hostname} 添加到 Firebase Console -> Authentication -> Authorized domains。`
+          )
         );
       } else {
         setAdminAuthError(msg);
@@ -591,7 +665,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    showToast(lang === 'my' ? 'Sign out လုပ်ပြီးပါပြီ။' : 'Signed out.');
+    showToast(pickLang(lang, 'Signed out.', 'Sign out လုပ်ပြီးပါပြီ။', '已退出登录。'));
   };
 
   const handleActivateLicense = (lic: ActivatedLicense) => {
@@ -603,9 +677,12 @@ export default function App() {
       // Ignore storage error
     }
     showToast(
-      lang === 'my'
-        ? `License (${lic.planName}) ဖွင့်လှစ်ပြီးပါပြီ။`
-        : `License activated (${lic.planName}).`
+      pickLang(
+        lang,
+        `License activated (${lic.planName}).`,
+        `License (${lic.planName}) ဖွင့်လှစ်ပြီးပါပြီ။`,
+        `授权已激活 (${lic.planName})。`
+      )
     );
   };
 
@@ -617,9 +694,12 @@ export default function App() {
       .replace(/[^a-z0-9]+/g, '_');
     downloadCsvFile(`unique_solar_sizing_${slug}.csv`, csv);
     showToast(
-      lang === 'my'
-        ? 'String Sizing Report CSV ထုတ်ယူပြီးပါပြီ။'
-        : 'Exported string sizing report CSV.'
+      pickLang(
+        lang,
+        'Exported string sizing report CSV.',
+        'String Sizing Report CSV ထုတ်ယူပြီးပါပြီ။',
+        '已导出组串设计 CSV 报告。'
+      )
     );
   };
 
@@ -628,6 +708,7 @@ export default function App() {
     return (
       <LicenseGate
         lang={lang}
+        theme={theme}
         branding={branding}
         brandingLoaded={brandingLoaded}
         lockNotice={lockNotice}
@@ -635,6 +716,7 @@ export default function App() {
         onActivateLicense={handleActivateLicense}
         onAdminSignIn={handleAdminSignIn}
         onChangeLang={setLang}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -642,66 +724,90 @@ export default function App() {
   const labels = t(lang);
   const displayBrandName = branding.brandName || 'Unique Solar Design';
   const pendingRequestsCount = equipmentRequests.filter((r) => r.status === 'pending').length;
-  const navItems: ReadonlyArray<readonly [ActiveTab, string]> = [
-    ['sizing', labels.navSizing],
-    ['panels', labels.navPanels],
-    ['inverters', labels.navInverters],
-    ...(isAdmin ? ([['admin', 'Admin & Bot']] as const) : []),
+  const adminTabLabel = pickLang(lang, 'Admin & Bot', 'Admin & Bot', '管理与机器人');
+
+  const comingSoonText = pickLang(lang, 'Coming Soon', 'မကြာမီ လာမည်', '即将推出');
+
+  const navItems: ReadonlyArray<{
+    key: ActiveTab;
+    label: string;
+    subtitle?: string;
+    icon: typeof Zap;
+  }> = [
+    { key: 'sizing', label: labels.navSizing, icon: Zap },
+    {
+      key: 'load',
+      label: labels.navLoadCalc,
+      subtitle: comingSoonText,
+      icon: Calculator,
+    },
+    {
+      key: 'ground-mount',
+      label: labels.navGroundMount,
+      subtitle: comingSoonText,
+      icon: Layers,
+    },
+    {
+      key: 'roof-mount',
+      label: labels.navRoofMount,
+      subtitle: comingSoonText,
+      icon: Home,
+    },
+    { key: 'panels', label: labels.navPanels, icon: Sun },
+    { key: 'inverters', label: labels.navInverters, icon: Cpu },
+    ...(isAdmin ? [{ key: 'admin' as const, label: adminTabLabel, icon: Shield }] : []),
   ];
 
+  const handleSelectNav = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    setSidebarOpen(false);
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="bg-slate-950 text-white border-b border-slate-800">
-        <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 lg:gap-8">
-          {/* Zone 1: Custom Uploaded Logo + Brand Wordmark */}
-          <a
-            href="#sizing"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('sizing');
-            }}
-            className="flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-lg font-bold tracking-tight text-white min-w-0"
-          >
-            {branding.logoDataUrl ? (
-              <img
-                src={branding.logoDataUrl}
-                alt={displayBrandName}
-                referrerPolicy="no-referrer"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded object-contain bg-white p-0.5 shrink-0"
-              />
-            ) : (
-              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded bg-amber-500 text-slate-950 inline-flex items-center justify-center shrink-0">
-                <Sun className="w-4 h-4" />
-              </span>
-            )}
-            <span className="truncate">{displayBrandName}</span>
-          </a>
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* Clean Top Bar: Menu Trigger + Brand Logo on Left, Export Action on Right */}
+      <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30">
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+          {/* Left: Slide Menu Trigger + Brand Wordmark */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={pickLang(lang, 'Open navigation menu', 'မီနူးဖွင့်ရန်', '打开导航菜单')}
+              aria-expanded={sidebarOpen}
+              className="relative w-9 h-9 inline-flex items-center justify-center rounded-md border border-slate-800 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white transition-colors shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+              {isAdmin && pendingRequestsCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-slate-950" />
+              )}
+            </button>
 
-          {/* Zone 2: Concise single-line navigation links (Desktop / Tablet Landscape) */}
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-300">
-            {navItems.map(([tabKey, tabLabel]) => (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setActiveTab(tabKey)}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                  activeTab === tabKey
-                    ? 'border-amber-500 text-white font-semibold'
-                    : 'border-transparent text-slate-300 hover:text-white'
-                }`}
-              >
-                <span>{tabLabel}</span>
-                {tabKey === 'admin' && isAdmin && pendingRequestsCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums">
-                    {pendingRequestsCount}
-                  </span>
-                )}
-              </button>
-            ))}
-          </nav>
+            <a
+              href="#sizing"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveTab('sizing');
+              }}
+              className="flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-lg font-bold tracking-tight text-white min-w-0"
+            >
+              {branding.logoDataUrl ? (
+                <img
+                  src={branding.logoDataUrl}
+                  alt={displayBrandName}
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded object-contain bg-white p-0.5 shrink-0"
+                />
+              ) : (
+                <span className="w-7 h-7 sm:w-8 sm:h-8 rounded bg-amber-500 text-slate-950 inline-flex items-center justify-center shrink-0">
+                  <Sun className="w-4 h-4" />
+                </span>
+              )}
+              <span className="truncate">{displayBrandName}</span>
+            </a>
+          </div>
 
-          {/* Zone 3: Single primary action button */}
+          {/* Right: Single Primary CTA */}
           <div className="shrink-0">
             <button
               type="button"
@@ -717,45 +823,194 @@ export default function App() {
         </div>
       </header>
 
-      {/* Mobile & Tablet Nav + Workspace Utility Strip */}
-      <div className="bg-white border-b border-slate-200/80">
-        <div className="max-w-[1320px] mx-auto px-3 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          {/* Phone & Tablet Portrait Tab Bar */}
-          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {navItems.map(([tabKey, tabLabel]) => (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setActiveTab(tabKey)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                  activeTab === tabKey
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 bg-slate-100/70 hover:bg-slate-100'
-                }`}
-              >
-                <span>{tabLabel}</span>
-                {tabKey === 'admin' && isAdmin && pendingRequestsCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums">
-                    {pendingRequestsCount}
-                  </span>
-                )}
-              </button>
-            ))}
+      {/* Left Slide-Out Navigation Drawer */}
+      <div
+        className={`fixed inset-0 z-50 transition-opacity duration-200 ${
+          sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        aria-hidden={!sidebarOpen}
+      >
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+        />
+
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label={pickLang(lang, 'Navigation menu', 'လမ်းညွှန်မီနူး', '导航菜单')}
+          className={`relative h-full w-80 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col transition-transform duration-200 ease-out ${
+            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          {/* Drawer Header */}
+          <div className="h-14 sm:h-16 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-950 text-white shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {branding.logoDataUrl ? (
+                <img
+                  src={branding.logoDataUrl}
+                  alt={displayBrandName}
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded object-contain bg-white p-0.5 shrink-0"
+                />
+              ) : (
+                <span className="w-7 h-7 rounded bg-amber-500 text-slate-950 inline-flex items-center justify-center shrink-0">
+                  <Sun className="w-4 h-4" />
+                </span>
+              )}
+              <span className="font-display text-sm font-bold tracking-tight truncate">
+                {displayBrandName}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              aria-label={pickLang(lang, 'Close menu', 'မီနူးပိတ်ရန်', '关闭菜单')}
+              className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* Left placeholder spacing on Desktop */}
-          <div className="hidden lg:block" />
+          {/* Drawer Navigation Links */}
+          <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+            <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+              {pickLang(lang, 'Menu', 'မီနူး', '菜单')}
+            </div>
 
-          {/* Right Utilities: Request Brand + Admin / License Status + Language Switcher */}
-          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 sm:gap-3 w-full lg:w-auto lg:ml-auto">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleSelectNav(item.key)}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-left ${
+                    isActive
+                      ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 font-semibold'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-start gap-3 min-w-0 flex-1">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        isActive
+                          ? 'text-amber-400 dark:text-slate-950'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block leading-snug">{item.label}</span>
+                      {item.subtitle && (
+                        <span
+                          className={`block text-[11px] font-semibold mt-0.5 ${
+                            isActive
+                              ? 'text-amber-300 dark:text-slate-800'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {item.subtitle}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  {item.key === 'admin' && isAdmin && pendingRequestsCount > 0 && (
+                    <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums shrink-0">
+                      {pendingRequestsCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Drawer Footer: Quick Actions & Theme/Language Controls */}
+          <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-3 bg-slate-50/70 dark:bg-slate-950/60 shrink-0">
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setRequestModalOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25 transition-colors"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                {pickLang(lang, 'Request Brand / PDF', 'Brand / PDF ပို့ရန်', '申请添加品牌 / PDF')}
+              </button>
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-600 dark:text-slate-400">
+                {pickLang(lang, 'Appearance', 'အရောင်မုဒ်', '外观主题')}
+              </span>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 transition-colors"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Light</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-slate-700" />
+                    <span>Dark</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs text-slate-600 dark:text-slate-400 block">
+                {pickLang(lang, 'Language', 'ဘာသာစကား', '界面语言')}
+              </span>
+              <div className="grid grid-cols-3 p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-md border border-slate-300/70 dark:border-slate-700">
+                {(['en', 'my', 'zh'] as const).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setLang(code)}
+                    className={`py-1 text-xs font-medium rounded transition-colors ${
+                      lang === code
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                    }`}
+                  >
+                    {code === 'en' ? 'English' : code === 'my' ? 'မြန်မာ' : '中文'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {/* Workspace Utility Strip (Active Screen Context + License + Quick Controls) */}
+      <div className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800">
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-xs font-medium text-slate-600 dark:text-slate-300 hidden sm:flex items-center gap-1.5">
+            <span>{navItems.find((n) => n.key === activeTab)?.label}</span>
+            {(activeTab === 'load' || activeTab === 'ground-mount' || activeTab === 'roof-mount') && (
+              <span className="text-amber-700 dark:text-amber-400">
+                · {comingSoonText}
+              </span>
+            )}
+          </div>
+
+          {/* Right Utilities: Request Brand + Admin / License Status + Theme + Language Switcher */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto sm:ml-auto">
             {!isAdmin && (
               <button
                 type="button"
                 onClick={() => setRequestModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0"
               >
-                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-700" />
-                {lang === 'my' ? 'Brand / PDF ပို့ရန်' : 'Request Brand / PDF'}
+                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                {pickLang(lang, 'Request Brand / PDF', 'Brand / PDF ပို့ရန်', '申请品牌 / PDF')}
               </button>
             )}
 
@@ -763,10 +1018,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('admin')}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 hover:text-emerald-900 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 hover:text-emerald-900 dark:text-emerald-400 dark:hover:text-emerald-300 whitespace-nowrap shrink-0"
               >
                 <Shield className="w-3.5 h-3.5" />
-                Admin Active
+                {pickLang(lang, 'Admin Active', 'Admin Active', '管理员已登录')}
                 {pendingRequestsCount > 0 && (
                   <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded bg-red-600 text-white tabular-nums">
                     {pendingRequestsCount}
@@ -781,10 +1036,12 @@ export default function App() {
                   setLockNotice({
                     reason: 'expired',
                     expiredAtIso: activatedLicense.expiresAtIso,
-                    message:
-                      lang === 'my'
-                        ? `သင်၏ License သက်တမ်း (${activatedLicense.expiresAtIso.slice(0, 10)}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။`
-                        : `Your license expired on ${activatedLicense.expiresAtIso.slice(0, 10)}. Please renew to continue.`,
+                    message: pickLang(
+                      lang,
+                      `Your license expired on ${activatedLicense.expiresAtIso.slice(0, 10)}. Please renew to continue.`,
+                      `သင်၏ License သက်တမ်း (${activatedLicense.expiresAtIso.slice(0, 10)}) ကုန်ဆုံးသွားပါပြီ။ ဆက်လက်အသုံးပြုရန် သက်တမ်းတိုးပါ။`,
+                      `您的授权许可已于 ${activatedLicense.expiresAtIso.slice(0, 10)} 到期，请续费后继续使用。`
+                    ),
                   });
                   setActivatedLicense(null);
                   try {
@@ -798,37 +1055,68 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('admin')}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white whitespace-nowrap shrink-0"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                Admin Login
+                {pickLang(lang, 'Admin Login', 'Admin Login', '管理员登录')}
               </button>
             )}
 
             <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
-              <Languages className="w-3.5 h-3.5 text-slate-500 hidden sm:block" />
-              <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-md border border-slate-200">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 bg-slate-100 text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="hidden sm:inline">Light</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-slate-700" />
+                    <span className="hidden sm:inline">Dark</span>
+                  </>
+                )}
+              </button>
+
+              <Languages className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 hidden sm:block" />
+              <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
                   onClick={() => setLang('en')}
-                  className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
                     lang === 'en'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
-                  English
+                  EN
                 </button>
                 <button
                   type="button"
                   onClick={() => setLang('my')}
-                  className={`px-2 sm:px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
                     lang === 'my'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
                   မြန်မာ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('zh')}
+                  className={`px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                    lang === 'zh'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  中文
                 </button>
               </div>
             </div>
@@ -858,6 +1146,10 @@ export default function App() {
           />
         )}
 
+        {(activeTab === 'load' || activeTab === 'ground-mount' || activeTab === 'roof-mount') && (
+          <ComingSoonView feature={activeTab} lang={lang} />
+        )}
+
         {activeTab === 'panels' && (
           <DatabaseManager
             key="panels"
@@ -875,14 +1167,19 @@ export default function App() {
               if (!auth.currentUser) return;
               await upsertSolarPanelCloud(item, auth.currentUser.uid);
               showToast(
-                lang === 'my'
-                  ? 'Solar ချပ်ကို Cloud သို့ သိမ်းဆည်းပြီးပါပြီ။'
-                  : 'Saved solar panel to Cloud Firestore.'
+                pickLang(
+                  lang,
+                  'Saved solar panel to Cloud Firestore.',
+                  'Solar ချပ်ကို Cloud သို့ သိမ်းဆည်းပြီးပါပြီ။',
+                  '已将光伏组件保存到云端数据库。'
+                )
               );
             }}
             onDeleteItem={async (id) => {
               await deleteSolarPanelCloud(id);
-              showToast(lang === 'my' ? 'Cloud မှ ဖျက်ပြီးပါပြီ။' : 'Deleted panel from cloud.');
+              showToast(
+                pickLang(lang, 'Deleted panel from cloud.', 'Cloud မှ ဖျက်ပြီးပါပြီ။', '已从云端删除该组件。')
+              );
             }}
             onImportItems={async (imported, replace) => {
               if (!auth.currentUser) return;
@@ -898,9 +1195,12 @@ export default function App() {
               if (!auth.currentUser) return;
               await seedDefaultsToCloud(auth.currentUser.uid);
               showToast(
-                lang === 'my'
-                  ? 'မူလ Solar စာရင်းကို Cloud သို့ ပြန်တင်ပြီးပါပြီ။'
-                  : 'Restored default catalog to Cloud Firestore.'
+                pickLang(
+                  lang,
+                  'Restored default catalog to Cloud Firestore.',
+                  'မူလ Solar စာရင်းကို Cloud သို့ ပြန်တင်ပြီးပါပြီ။',
+                  '已恢复默认组件目录至云端数据库。'
+                )
               );
             }}
           />
@@ -923,14 +1223,19 @@ export default function App() {
               if (!auth.currentUser) return;
               await upsertInverterCloud(item, auth.currentUser.uid);
               showToast(
-                lang === 'my'
-                  ? 'Inverter ကို Cloud သို့ သိမ်းဆည်းပြီးပါပြီ။'
-                  : 'Saved inverter to Cloud Firestore.'
+                pickLang(
+                  lang,
+                  'Saved inverter to Cloud Firestore.',
+                  'Inverter ကို Cloud သို့ သိမ်းဆည်းပြီးပါပြီ။',
+                  '已将逆变器保存到云端数据库。'
+                )
               );
             }}
             onDeleteItem={async (id) => {
               await deleteInverterCloud(id);
-              showToast(lang === 'my' ? 'Cloud မှ ဖျက်ပြီးပါပြီ။' : 'Deleted inverter from cloud.');
+              showToast(
+                pickLang(lang, 'Deleted inverter from cloud.', 'Cloud မှ ဖျက်ပြီးပါပြီ။', '已从云端删除该逆变器。')
+              );
             }}
             onImportItems={async (imported, replace) => {
               if (!auth.currentUser) return;
@@ -946,9 +1251,12 @@ export default function App() {
               if (!auth.currentUser) return;
               await seedDefaultsToCloud(auth.currentUser.uid);
               showToast(
-                lang === 'my'
-                  ? 'မူလ Inverter စာရင်းကို Cloud သို့ ပြန်တင်ပြီးပါပြီ။'
-                  : 'Restored default catalog to Cloud Firestore.'
+                pickLang(
+                  lang,
+                  'Restored default catalog to Cloud Firestore.',
+                  'မူလ Inverter စာရင်းကို Cloud သို့ ပြန်တင်ပြီးပါပြီ။',
+                  '已恢复默认逆变器目录至云端数据库。'
+                )
               );
             }}
           />
@@ -974,8 +1282,8 @@ export default function App() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-white mt-auto">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between text-xs text-slate-500">
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 mt-auto">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <span>{displayBrandName}</span>
         </div>
       </footer>
@@ -993,7 +1301,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 bg-slate-950 text-white border border-amber-500/40 text-xs font-medium px-4 py-2.5 rounded-md shadow-lg text-center sm:text-left"
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 bg-slate-950 dark:bg-slate-900 text-white border border-amber-500/40 text-xs font-medium px-4 py-2.5 rounded-md shadow-lg text-center sm:text-left"
         >
           {toast}
         </div>

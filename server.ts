@@ -13,10 +13,17 @@ const __dirname = path.dirname(__filename);
 
 const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
 let firebaseProjectId = '';
+let firebaseApiKey = '';
+let firebaseDatabaseId = '(default)';
 if (fs.existsSync(firebaseConfigPath)) {
   try {
     const raw = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'));
     firebaseProjectId = typeof raw.projectId === 'string' ? raw.projectId : '';
+    firebaseApiKey = typeof raw.apiKey === 'string' ? raw.apiKey : '';
+    firebaseDatabaseId =
+      typeof raw.firestoreDatabaseId === 'string' && raw.firestoreDatabaseId.trim()
+        ? raw.firestoreDatabaseId.trim()
+        : '(default)';
   } catch {
     firebaseProjectId = '';
   }
@@ -188,11 +195,89 @@ function normalizePublicAppUrl(rawUrl: string): string {
   return `${parsed.origin}${cleanPath}`;
 }
 
+function isPreviewAppUrl(rawUrl: string): boolean {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase();
+    return hostname.startsWith('ais-dev-');
+  } catch {
+    return false;
+  }
+}
+
 function getCustomerAppUrl(): string {
   const custom = configuredPublicUrl.trim().replace(/\/+$/, '');
-  if (custom && (custom.startsWith('https://') || custom.startsWith('http://'))) return custom;
-  const envUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  return envUrl;
+  if (custom && (custom.startsWith('https://') || custom.startsWith('http://')) && !isPreviewAppUrl(custom)) {
+    return custom;
+  }
+  const publicEnvUrl = (process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+  if (publicEnvUrl && !isPreviewAppUrl(publicEnvUrl)) {
+    return publicEnvUrl;
+  }
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl && !isPreviewAppUrl(envUrl)) {
+    return envUrl;
+  }
+  return custom || envUrl;
+}
+
+let lastFirestoreUrlSyncAt = 0;
+
+async function syncCustomerAppUrlFromFirestore(force = false): Promise<string> {
+  if (!firebaseProjectId || !firebaseApiKey) {
+    return getCustomerAppUrl();
+  }
+  const now = Date.now();
+  if (!force && now - lastFirestoreUrlSyncAt < 30_000 && configuredPublicUrl && !isPreviewAppUrl(configuredPublicUrl)) {
+    return getCustomerAppUrl();
+  }
+  lastFirestoreUrlSyncAt = now;
+
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseProjectId)}/databases/${encodeURIComponent(firebaseDatabaseId)}/documents/siteSettings/branding?key=${encodeURIComponent(firebaseApiKey)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(endpoint, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return getCustomerAppUrl();
+
+    const doc = (await res.json()) as {
+      fields?: {
+        customerAppUrl?: { stringValue?: string };
+        telegramBotUsername?: { stringValue?: string };
+      };
+    };
+
+    const rawUrl = doc.fields?.customerAppUrl?.stringValue?.trim() || '';
+    if (rawUrl && !isPreviewAppUrl(rawUrl)) {
+      try {
+        const normalized = normalizePublicAppUrl(rawUrl);
+        if (normalized && normalized !== configuredPublicUrl) {
+          configuredPublicUrl = normalized;
+          saveLedger();
+          console.log(`[Firestore] Synced customerAppUrl: ${normalized}`);
+        }
+      } catch {
+        // Ignore malformed URL in Firestore
+      }
+    }
+
+    const rawBotUsername = doc.fields?.telegramBotUsername?.stringValue?.trim().replace(/^@/, '') || '';
+    if (rawBotUsername && !cachedBotUsername) {
+      cachedBotUsername = rawBotUsername;
+    }
+  } catch {
+    // Non-blocking fallback
+  }
+
+  return getCustomerAppUrl();
+}
+
+async function ensureCustomerAppUrlLoaded(): Promise<string> {
+  const current = configuredPublicUrl.trim().replace(/\/+$/, '');
+  if (current && !isPreviewAppUrl(current)) {
+    return current;
+  }
+  return await syncCustomerAppUrlFromFirestore(true);
 }
 
 function signPayload(payload: string): string {
@@ -748,8 +833,8 @@ const BOT_QUICK_KEYBOARD = {
   ],
 };
 
-function formatGeneratedKeyMessage(entry: GeneratedLicenseEntry): string {
-  const appUrl = getCustomerAppUrl();
+function formatGeneratedKeyMessage(entry: GeneratedLicenseEntry, resolvedAppUrl?: string): string {
+  const appUrl = (resolvedAppUrl ?? getCustomerAppUrl()).trim().replace(/\/+$/, '');
   const proofParam = entry.proof ? `&sig=${encodeURIComponent(entry.proof)}` : '';
   const directActivateUrl = appUrl
     ? `${appUrl}/?key=${encodeURIComponent(entry.keyCode)}${proofParam}`
@@ -807,6 +892,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
       const senderTag = cq.from.username
         ? `@${cq.from.username}`
         : cq.from.first_name || chatIdStr;
+      const [appUrl] = await Promise.all([ensureCustomerAppUrlLoaded()]);
       const entry = generateSignedLicenseKey(
         days,
         devices,
@@ -815,7 +901,11 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
         'telegram'
       );
       await answerTelegramCallback(cq.id, `Generated ${entry.planName}`);
-      await sendTelegramMessage(chatId, formatGeneratedKeyMessage(entry), BOT_QUICK_KEYBOARD);
+      await sendTelegramMessage(
+        chatId,
+        formatGeneratedKeyMessage(entry, appUrl),
+        BOT_QUICK_KEYBOARD
+      );
       return;
     }
 
@@ -881,6 +971,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
   }
 
   if (cmd === '/start' || cmd === '/help' || cmd === '/id') {
+    const appUrl = await ensureCustomerAppUrlLoaded();
     const authStatus = isPrimaryAdmin
       ? 'Primary Admin'
       : openBotLinkGenMode
@@ -895,7 +986,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
         '<b>Unique Solar Design — License Bot</b>',
         `Chat ID: <code>${escapeHtml(chatIdStr)}</code>`,
         `Status: ${authStatus}`,
-        getCustomerAppUrl() ? `Website URL: ${escapeHtml(getCustomerAppUrl())}` : '',
+        appUrl ? `Website URL: ${escapeHtml(appUrl)}` : '',
         '',
         '<b>Commands:</b>',
         '/gen30 [note] — 30-day key (1 device)',
@@ -1088,6 +1179,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
     }
 
     const note = noteParts.join(' ');
+    const appUrl = await ensureCustomerAppUrlLoaded();
     const entry = generateSignedLicenseKey(
       days,
       devices,
@@ -1096,7 +1188,11 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
       'telegram'
     );
 
-    await sendTelegramMessage(msg.chat.id, formatGeneratedKeyMessage(entry), BOT_QUICK_KEYBOARD);
+    await sendTelegramMessage(
+      msg.chat.id,
+      formatGeneratedKeyMessage(entry, appUrl),
+      BOT_QUICK_KEYBOARD
+    );
     return;
   }
 
@@ -1618,19 +1714,41 @@ async function startServer(): Promise<void> {
     });
   });
 
+  function resolveBackendOrigin(req?: Request): string {
+    const envPublic = (process.env.PUBLIC_BACKEND_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    if (envPublic && !isPreviewAppUrl(envPublic)) {
+      return envPublic;
+    }
+    if (req) {
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || req.protocol;
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      if (
+        host &&
+        !host.startsWith('localhost') &&
+        !host.startsWith('127.0.0.1') &&
+        !host.endsWith('.github.io') &&
+        !host.startsWith('ais-dev-')
+      ) {
+        return `${forwardedProto === 'http' ? 'http' : 'https'}://${host}`;
+      }
+    }
+    return envPublic;
+  }
+
   // Admin: Telegram Bot & License Server Status
-  app.get('/api/admin/bot-status', requireAdminAuth, async (_req: Request, res: Response) => {
+  app.get('/api/admin/bot-status', requireAdminAuth, async (req: Request, res: Response) => {
     const hasToken = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
     const hasAdminChat = getAllowedTelegramChatIds().size > 0;
     const hasCustomSecret = Boolean(process.env.LICENSE_SECRET?.trim());
-    const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
+    const appUrl = resolveBackendOrigin(req);
     const webhookUrl = appUrl ? `${appUrl}/api/telegram/webhook` : '';
     const { publicJwkString } = getAsymmetricSigningKeys();
-    const [botUsername, tgWebhook] = await Promise.all([
+    const [botUsername, tgWebhook, resolvedCustomerUrl] = await Promise.all([
       hasToken ? getTelegramBotUsername() : Promise.resolve(''),
       hasToken
         ? getTelegramWebhookStatus()
         : Promise.resolve({ url: '', lastErrorMessage: '', pendingUpdateCount: 0 }),
+      ensureCustomerAppUrlLoaded(),
     ]);
     const botInviteLink = botUsername ? `https://t.me/${botUsername}?start=gen_${botInviteToken}` : '';
     const transportMode = !hasToken
@@ -1660,7 +1778,7 @@ async function startServer(): Promise<void> {
       activeWebhookUrl: tgWebhook.url,
       telegramLastError: tgWebhook.lastErrorMessage,
       pendingUpdateCount: tgWebhook.pendingUpdateCount,
-      customerAppUrl: getCustomerAppUrl(),
+      customerAppUrl: resolvedCustomerUrl,
       configuredPublicAppUrl: configuredPublicUrl,
       publicBackendUrl: appUrl,
       licensePublicKeyJwk: publicJwkString,
@@ -1689,15 +1807,15 @@ async function startServer(): Promise<void> {
   });
 
   // Admin: Register Telegram Webhook (only when endpoint is publicly reachable without proxy auth)
-  app.post('/api/admin/telegram/register-webhook', requireAdminAuth, async (_req: Request, res: Response) => {
+  app.post('/api/admin/telegram/register-webhook', requireAdminAuth, async (req: Request, res: Response) => {
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-    const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
+    const appUrl = resolveBackendOrigin(req);
     if (!token) {
       res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is not set in Secrets.' });
       return;
     }
     if (!appUrl || !appUrl.startsWith('https://')) {
-      res.status(400).json({ error: 'APP_URL must be an HTTPS URL to register a webhook.' });
+      res.status(400).json({ error: 'A public HTTPS URL is required to register a webhook.' });
       return;
     }
     const webhookUrl = `${appUrl}/api/telegram/webhook`;
@@ -1753,6 +1871,7 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Unique Solar Design server listening on port ${PORT}`);
+    void syncCustomerAppUrlFromFirestore(true);
     if (process.env.TELEGRAM_BOT_TOKEN?.trim()) {
       void bootstrapTelegramTransport();
     }

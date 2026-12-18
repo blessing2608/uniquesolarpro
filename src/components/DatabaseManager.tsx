@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { t } from '../i18n/translations';
+import { pickLang, t } from '../i18n/translations';
 import { Inverter, Language, SolarPanel } from '../types/solar';
 import {
   INVERTER_CSV_HEADERS,
@@ -181,9 +181,12 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
     if (!rawText.trim()) {
       setImportErrors([
-        lang === 'my'
-          ? 'CSV စာသား သို့မဟုတ် ဖိုင် မရှိသေးပါ။'
-          : 'Please upload a CSV file or paste CSV contents.',
+        pickLang(
+          lang,
+          'Please upload a CSV file or paste CSV contents.',
+          'CSV စာသား သို့မဟုတ် ဖိုင် မရှိသေးပါ။',
+          '请先上传 CSV 文件或粘贴 CSV 内容。'
+        ),
       ]);
       return;
     }
@@ -199,9 +202,12 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
         await props.onImportItems(result.panels, replaceExisting);
         setImportErrors(result.errors);
         setImportSuccess(
-          lang === 'my'
-            ? `Solar ချပ် ${result.panels.length} မျိုး Cloud Database သို့ တင်ပြီးပါပြီ (User အားလုံးထံ Sync ဖြစ်ပါပြီ)။`
-            : `Published ${result.panels.length} solar panel specs to Cloud Firestore (live for all users).`
+          pickLang(
+            lang,
+            `Published ${result.panels.length} solar panel specs to Cloud Firestore (live for all users).`,
+            `Solar ချပ် ${result.panels.length} မျိုး Cloud Database သို့ တင်ပြီးပါပြီ (User အားလုံးထံ Sync ဖြစ်ပါပြီ)။`,
+            `已将 ${result.panels.length} 条光伏组件规格发布到云端数据库（所有用户实时同步）。`
+          )
         );
         setCsvPaste('');
       } else {
@@ -213,9 +219,12 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
         await props.onImportItems(result.inverters, replaceExisting);
         setImportErrors(result.errors);
         setImportSuccess(
-          lang === 'my'
-            ? `Inverter ${result.inverters.length} မျိုး Cloud Database သို့ တင်ပြီးပါပြီ (User အားလုံးထံ Sync ဖြစ်ပါပြီ)။`
-            : `Published ${result.inverters.length} inverter specs to Cloud Firestore (live for all users).`
+          pickLang(
+            lang,
+            `Published ${result.inverters.length} inverter specs to Cloud Firestore (live for all users).`,
+            `Inverter ${result.inverters.length} မျိုး Cloud Database သို့ တင်ပြီးပါပြီ (User အားလုံးထံ Sync ဖြစ်ပါပြီ)။`,
+            `已将 ${result.inverters.length} 条逆变器规格发布到云端数据库（所有用户实时同步）。`
+          )
         );
         setCsvPaste('');
       }
@@ -326,19 +335,20 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
   const title =
     mode === 'panels'
-      ? lang === 'my'
-        ? 'Solar ချပ် Specification Database'
-        : 'Solar Panel Specification Database'
-      : lang === 'my'
-        ? 'Inverter Specification Database'
-        : 'Inverter Specification Database';
+      ? pickLang(
+          lang,
+          'Solar Panel Specification Database',
+          'Solar ချပ် Specification Database',
+          '光伏组件规格数据库'
+        )
+      : pickLang(lang, 'Inverter Specification Database', 'Inverter Specification Database', '逆变器规格数据库');
 
   return (
     <div className="space-y-6">
       {/* Header & CSV Action Bar */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{title}</h1>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
 
             {isAdmin ? (
@@ -350,7 +360,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                     setImportErrors([]);
                     setImportSuccess(null);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Upload className="w-4 h-4" />
                   {labels.importCsv}
@@ -358,7 +368,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                 <button
                   type="button"
                   onClick={openAddModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-300 bg-white text-slate-800 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   {labels.addEntry}
@@ -368,12 +378,15 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
               <button
                 type="button"
                 onClick={onOpenRequestModal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
               >
-                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
-                {lang === 'my'
-                  ? 'လိုချင်သော Brand / PDF ပို့ရန်'
-                  : 'Request Missing Brand'}
+                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400 dark:text-slate-950" />
+                {pickLang(
+                  lang,
+                  'Request Missing Brand',
+                  'လိုချင်သော Brand / PDF ပို့ရန်',
+                  '申请添加缺失品牌 / PDF'
+                )}
               </button>
             ) : null}
           </div>
@@ -381,53 +394,62 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
         {/* CSV Import Drawer (Admin only) */}
         {showImport && isAdmin && (
-          <div className="mt-5 pt-5 border-t border-slate-200 space-y-4">
+          <div className="mt-5 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  {lang === 'my'
-                    ? 'Cloud Database သို့ CSV ဖိုင်တင်သွင်းရန်'
-                    : 'Publish CSV to Cloud Firestore'}
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {pickLang(
+                    lang,
+                    'Publish CSV to Cloud Firestore',
+                    'Cloud Database သို့ CSV ဖိုင်တင်သွင်းရန်',
+                    '上传 CSV 数据至云端数据库'
+                  )}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                  {lang === 'my' ? 'လိုအပ်သော Columns' : 'Columns'}:{' '}
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                  {pickLang(lang, 'Columns', 'လိုအပ်သော Columns', '字段列')}:{' '}
                   {(mode === 'panels' ? SOLAR_CSV_HEADERS : INVERTER_CSV_HEADERS).join(', ')}
                 </p>
               </div>
               <div className="flex items-center gap-4 text-xs">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                   <input
                     type="radio"
                     name="import-mode"
                     checked={!replaceExisting}
                     onChange={() => setReplaceExisting(false)}
                   />
-                  {lang === 'my' ? 'လက်ရှိစာရင်းထဲ ထပ်ပေါင်းမည်' : 'Append to cloud'}
+                  {pickLang(lang, 'Append to cloud', 'လက်ရှိစာရင်းထဲ ထပ်ပေါင်းမည်', '追加到云端目录')}
                 </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                   <input
                     type="radio"
                     name="import-mode"
                     checked={replaceExisting}
                     onChange={() => setReplaceExisting(true)}
                   />
-                  {lang === 'my' ? 'စာရင်းအသစ်ဖြင့် အစားထိုးမည်' : 'Replace cloud catalog'}
+                  {pickLang(lang, 'Replace cloud catalog', 'စာရင်းအသစ်ဖြင့် အစားထိုးမည်', '替换现有目录')}
                 </label>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="border border-dashed border-slate-300 rounded-lg p-5 bg-slate-50/70 flex flex-col items-center justify-center text-center">
-                <Upload className="w-6 h-6 text-slate-500 mb-2" />
-                <p className="text-sm font-medium text-slate-800">
-                  {lang === 'my'
-                    ? 'CSV ဖိုင်ကို ဤနေရာတွင် ရွေးချယ်တင်ပါ'
-                    : 'Choose a .csv file from your computer'}
+              <div className="border border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-5 bg-slate-50/70 dark:bg-slate-800/50 flex flex-col items-center justify-center text-center">
+                <Upload className="w-6 h-6 text-slate-500 dark:text-slate-400 mb-2" />
+                <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                  {pickLang(
+                    lang,
+                    'Choose a .csv file from your computer',
+                    'CSV ဖိုင်ကို ဤနေရာတွင် ရွေးချယ်တင်ပါ',
+                    '从本地选择 .csv 文件上传'
+                  )}
                 </p>
-                <p className="text-xs text-slate-500 mt-1 mb-3">
-                  {lang === 'my'
-                    ? 'တင်ပြီးသည်နှင့် User အားလုံးထံ Auto Update ဖြစ်ပါမည်'
-                    : 'Synced immediately to all active users'}
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-3">
+                  {pickLang(
+                    lang,
+                    'Synced immediately to all active users',
+                    'တင်ပြီးသည်နှင့် User အားလုံးထံ Auto Update ဖြစ်ပါမည်',
+                    '上传后立即实时同步给所有用户'
+                  )}
                 </p>
                 <input
                   ref={fileInputRef}
@@ -440,13 +462,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   type="button"
                   disabled={busy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-4 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50"
                 >
                   {busy
-                    ? 'Uploading...'
-                    : lang === 'my'
-                      ? 'CSV ဖိုင်ရွေးရန်'
-                      : 'Select CSV File'}
+                    ? pickLang(lang, 'Uploading...', 'တင်နေသည်...', '上传中...')
+                    : pickLang(lang, 'Select CSV File', 'CSV ဖိုင်ရွေးရန်', '选择 CSV 文件')}
                 </button>
               </div>
 
@@ -455,42 +475,43 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   rows={4}
                   value={csvPaste}
                   onChange={(e) => setCsvPaste(e.target.value)}
-                  placeholder={
-                    lang === 'my'
-                      ? 'သို့မဟုတ် CSV စာသားကို ဤနေရာတွင် Copy/Paste လုပ်ပြီး Import နှိပ်ပါ...'
-                      : 'Or paste raw CSV rows here (including header row)...'
-                  }
-                  className="w-full p-3 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
+                  placeholder={pickLang(
+                    lang,
+                    'Or paste raw CSV rows here (including header row)...',
+                    'သို့မဟုတ် CSV စာသားကို ဤနေရာတွင် Copy/Paste လုပ်ပြီး Import နှိပ်ပါ...',
+                    '或在此处粘贴原始 CSV 内容（含表头行）...'
+                  )}
+                  className="w-full p-3 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setShowImport(false)}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
                   >
-                    {lang === 'my' ? 'ပိတ်မည်' : 'Close'}
+                    {pickLang(lang, 'Close', 'ပိတ်မည်', '关闭')}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => handleProcessCsvText(csvPaste)}
-                    className="px-4 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50"
+                    className="px-4 py-1.5 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50"
                   >
-                    {lang === 'my' ? 'Cloud သို့ တင်မည်' : 'Publish Pasted CSV'}
+                    {pickLang(lang, 'Publish Pasted CSV', 'Cloud သို့ တင်မည်', '发布粘贴的 CSV')}
                   </button>
                 </div>
               </div>
             </div>
 
             {importSuccess && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900 flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-md text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span>{importSuccess}</span>
               </div>
             )}
 
             {importErrors.length > 0 && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800 space-y-1">
+              <div className="p-3 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-md text-xs text-red-800 dark:text-red-200 space-y-1">
                 {importErrors.map((err, i) => (
                   <div key={i}>{err}</div>
                 ))}
@@ -501,14 +522,14 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
       </section>
 
       {/* Search + Table */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-[240px]">
             <select
-              aria-label={lang === 'my' ? 'Brand ရွေးရန်' : 'Filter by Brand'}
+              aria-label={pickLang(lang, 'Filter by Brand', 'Brand ရွေးရန်', '按品牌筛选')}
               value={effectiveBrand}
               onChange={(e) => setSelectedBrand(e.target.value)}
-              className="h-9 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-amber-600 shrink-0"
+              className="h-9 px-3 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500 shrink-0"
             >
               <option value="__ALL__">
                 {labels.allBrands} ({props.items.length})
@@ -520,40 +541,37 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
               ))}
             </select>
             <div className="relative flex-1 min-w-[200px] max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={
-                  lang === 'my'
-                    ? 'Model အမည်ဖြင့် ရှာဖွေရန်...'
-                    : 'Search by model name...'
-                }
-                className="w-full h-9 pl-9 pr-3 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+                placeholder={pickLang(
+                  lang,
+                  'Search by model name...',
+                  'Model အမည်ဖြင့် ရှာဖွေရန်...',
+                  '按型号名称搜索...'
+                )}
+                className="w-full h-9 pl-9 pr-3 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-500">
+          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span className="tabular-nums">
               {effectiveBrand !== '__ALL__' || query.trim()
                 ? `${mode === 'panels' ? filteredPanels.length : filteredInverters.length} / `
                 : ''}
               {props.items.length}{' '}
               {mode === 'panels'
-                ? lang === 'my'
-                  ? 'ချပ် အမျိုးအစား'
-                  : 'modules'
-                : lang === 'my'
-                  ? 'Inverter အမျိုးအစား'
-                  : 'inverters'}
+                ? pickLang(lang, 'modules', 'ချပ် အမျိုးအစား', '款组件')
+                : pickLang(lang, 'inverters', 'Inverter အမျိုးအစား', '款逆变器')}
             </span>
             {isAdmin && (
               <button
                 type="button"
                 onClick={onResetDefaults}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {labels.resetDefaults}
@@ -563,13 +581,16 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
         </div>
 
         {/* Mobile Card View (< md) */}
-        <div className="md:hidden divide-y divide-slate-100">
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
           {props.mode === 'panels' ? (
             filteredPanels.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">
-                {lang === 'my'
-                  ? 'ကိုက်ညီသော Solar ချပ် မတွေ့ပါ။'
-                  : 'No matching solar panels found.'}
+              <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                {pickLang(
+                  lang,
+                  'No matching solar panels found.',
+                  'ကိုက်ညီသော Solar ချပ် မတွေ့ပါ။',
+                  '未找到匹配的光伏组件。'
+                )}
               </div>
             ) : (
               filteredPanels.map((p) => {
@@ -578,17 +599,17 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   <div key={`m-panel-${p.id}`} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-semibold text-sm text-slate-900">
+                        <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
                           {p.manufacturer} {p.model}
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {p.cellType || 'Mono-Si'}
                           {isSelected ? (
                             <>
                               {' '}
                               ·{' '}
-                              <span className="text-amber-700 font-medium">
-                                {lang === 'my' ? 'လက်ရှိအသုံးပြုနေသည်' : 'Active'}
+                              <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                {pickLang(lang, 'Active', 'လက်ရှိအသုံးပြုနေသည်', '当前选用')}
                               </span>
                             </>
                           ) : null}
@@ -597,34 +618,34 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       <button
                         type="button"
                         onClick={() => props.onSelectForSizing(p.id)}
-                        className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded shrink-0"
+                        className="px-3 py-1.5 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded shrink-0"
                       >
-                        {lang === 'my' ? 'ရွေးမည်' : 'Use'}
+                        {pickLang(lang, 'Use', 'ရွေးမည်', '选用')}
                       </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums pt-1">
+                    <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums pt-1 text-slate-800 dark:text-slate-200">
                       <div>
-                        <span className="text-slate-500 font-sans">Pmax: </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-sans">Pmax: </span>
                         <span className="font-semibold">{p.pmaxW}W</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-sans">Voc: </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-sans">Voc: </span>
                         <span>{p.vocV}V</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-sans">Vmp: </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-sans">Vmp: </span>
                         <span>{p.vmpV}V</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-sans">Isc: </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-sans">Isc: </span>
                         <span>{p.iscA}A</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-sans">Imp: </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-sans">Imp: </span>
                         <span>{p.impA}A</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-sans">TC: </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-sans">TC: </span>
                         <span>{p.tempCoeffVocPct}%</span>
                       </div>
                     </div>
@@ -633,14 +654,14 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                         <button
                           type="button"
                           onClick={() => setEditingPanel(p)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-300 rounded text-slate-700"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <Pencil className="w-3 h-3" /> Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => props.onDeleteItem(p.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-red-200 rounded text-red-700"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-red-200 dark:border-red-900 rounded text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                         >
                           <Trash2 className="w-3 h-3" /> Delete
                         </button>
@@ -651,10 +672,13 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
               })
             )
           ) : filteredInverters.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              {lang === 'my'
-                ? 'ကိုက်ညီသော Inverter မတွေ့ပါ။'
-                : 'No matching inverters found.'}
+            <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              {pickLang(
+                lang,
+                'No matching inverters found.',
+                'ကိုက်ညီသော Inverter မတွေ့ပါ။',
+                '未找到匹配的逆变器。'
+              )}
             </div>
           ) : (
             filteredInverters.map((inv) => {
@@ -663,17 +687,17 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                 <div key={`m-inv-${inv.id}`} className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-900">
+                      <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
                         {inv.manufacturer} {inv.model}
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
                         {inv.phase} · Start {inv.startVoltageV}V
                         {isSelected ? (
                           <>
                             {' '}
                             ·{' '}
-                            <span className="text-amber-700 font-medium">
-                              {lang === 'my' ? 'လက်ရှိအသုံးပြုနေသည်' : 'Active'}
+                            <span className="text-amber-700 dark:text-amber-400 font-medium">
+                              {pickLang(lang, 'Active', 'လက်ရှိအသုံးပြုနေသည်', '当前选用')}
                             </span>
                           </>
                         ) : null}
@@ -682,30 +706,32 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => props.onSelectForSizing(inv.id)}
-                      className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded shrink-0"
+                      className="px-3 py-1.5 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded shrink-0"
                     >
-                      {lang === 'my' ? 'ရွေးမည်' : 'Use'}
+                      {pickLang(lang, 'Use', 'ရွေးမည်', '选用')}
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums pt-1">
+                  <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums pt-1 text-slate-800 dark:text-slate-200">
                     <div>
-                      <span className="text-slate-500 font-sans">AC / DC: </span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans">AC / DC: </span>
                       <span className="font-semibold">
                         {inv.acPowerKw}kW / {(inv.maxDcPowerW / 1000).toFixed(1)}kW
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-sans">Max Voc: </span>
-                      <span className="text-red-700 font-semibold">{inv.maxDcVoltageV}V</span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans">Max Voc: </span>
+                      <span className="text-red-700 dark:text-red-400 font-semibold">
+                        {inv.maxDcVoltageV}V
+                      </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-sans">MPPT: </span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans">MPPT: </span>
                       <span>
                         {inv.mpptMinV}–{inv.mpptMaxV}V
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-sans">Str: </span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans">Str: </span>
                       <span>
                         {inv.stringsPerMpptList
                           ? `${inv.mpptCount} (${formatMpptSpecList(
@@ -718,7 +744,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       </span>
                     </div>
                     <div className="col-span-2">
-                      <span className="text-slate-500 font-sans">Imp / Isc: </span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans">Imp / Isc: </span>
                       <span>
                         {formatMpptSpecList(
                           inv.maxImpPerMpptList,
@@ -740,14 +766,14 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       <button
                         type="button"
                         onClick={() => openEditInverter(inv)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-300 rounded text-slate-700"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
                         <Pencil className="w-3 h-3" /> Edit
                       </button>
                       <button
                         type="button"
                         onClick={() => props.onDeleteItem(inv.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-red-200 rounded text-red-700"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-red-200 dark:border-red-900 rounded text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                       >
                         <Trash2 className="w-3 h-3" /> Delete
                       </button>
@@ -764,7 +790,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
           {props.mode === 'panels' ? (
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600">
+                <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4 whitespace-nowrap">Manufacturer & Model</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Pmax (W)</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Voc (V)</th>
@@ -776,32 +802,35 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm text-slate-800 dark:text-slate-200">
                 {filteredPanels.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-sm text-slate-500">
-                      {lang === 'my'
-                        ? 'ကိုက်ညီသော Solar ချပ် မတွေ့ပါ။'
-                        : 'No matching solar panels found.'}
+                    <td colSpan={9} className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                      {pickLang(
+                        lang,
+                        'No matching solar panels found.',
+                        'ကိုက်ညီသော Solar ချပ် မတွေ့ပါ။',
+                        '未找到匹配的光伏组件。'
+                      )}
                     </td>
                   </tr>
                 ) : (
                   filteredPanels.map((p) => {
                     const isSelected = p.id === props.selectedId;
                     return (
-                      <tr key={p.id} className="hover:bg-slate-50/80">
+                      <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
                         <td className="py-3 px-4">
-                          <div className="font-medium text-slate-900">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">
                             {p.manufacturer} {p.model}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
                             {p.cellType || 'Mono-Si'}
                             {isSelected ? (
                               <>
                                 {' '}
                                 ·{' '}
-                                <span className="text-amber-700 font-medium">
-                                  {lang === 'my' ? 'လက်ရှိအသုံးပြုနေသည်' : 'Active in Sizing'}
+                                <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                  {pickLang(lang, 'Active in Sizing', 'လက်ရှိအသုံးပြုနေသည်', '设计中选用')}
                                 </span>
                               </>
                             ) : null}
@@ -825,9 +854,9 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                             <button
                               type="button"
                               onClick={() => props.onSelectForSizing(p.id)}
-                              className="px-2.5 py-1 text-xs font-medium border border-slate-300 rounded text-slate-800 hover:bg-slate-100"
+                              className="px-2.5 py-1 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
-                              {lang === 'my' ? 'ရွေးမည်' : 'Use'}
+                              {pickLang(lang, 'Use', 'ရွေးမည်', '选用')}
                             </button>
                             {isAdmin && (
                               <>
@@ -835,7 +864,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                                   type="button"
                                   aria-label="Edit panel"
                                   onClick={() => setEditingPanel(p)}
-                                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
+                                  className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
@@ -843,7 +872,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                                   type="button"
                                   aria-label="Delete panel"
                                   onClick={() => props.onDeleteItem(p.id)}
-                                  className="p-1.5 text-slate-400 hover:text-red-700 rounded hover:bg-red-50"
+                                  className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-700 dark:hover:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/50"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -860,7 +889,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
           ) : (
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600">
+                <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4 whitespace-nowrap">Manufacturer & Model</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">AC (kW)</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Max DC (kW)</th>
@@ -871,32 +900,35 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm text-slate-800 dark:text-slate-200">
                 {filteredInverters.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
-                      {lang === 'my'
-                        ? 'ကိုက်ညီသော Inverter မတွေ့ပါ။'
-                        : 'No matching inverters found.'}
+                    <td colSpan={8} className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                      {pickLang(
+                        lang,
+                        'No matching inverters found.',
+                        'ကိုက်ညီသော Inverter မတွေ့ပါ။',
+                        '未找到匹配的逆变器。'
+                      )}
                     </td>
                   </tr>
                 ) : (
                   filteredInverters.map((inv) => {
                     const isSelected = inv.id === props.selectedId;
                     return (
-                      <tr key={inv.id} className="hover:bg-slate-50/80">
+                      <tr key={inv.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
                         <td className="py-3 px-4">
-                          <div className="font-medium text-slate-900">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">
                             {inv.manufacturer} {inv.model}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
                             {inv.phase} · Start {inv.startVoltageV}V
                             {isSelected ? (
                               <>
                                 {' '}
                                 ·{' '}
-                                <span className="text-amber-700 font-medium">
-                                  {lang === 'my' ? 'လက်ရှိအသုံးပြုနေသည်' : 'Active in Sizing'}
+                                <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                  {pickLang(lang, 'Active in Sizing', 'လက်ရှိအသုံးပြုနေသည်', '设计中选用')}
                                 </span>
                               </>
                             ) : null}
@@ -908,7 +940,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                         <td className="py-3 px-4 text-right font-mono tabular-nums">
                           {(inv.maxDcPowerW / 1000).toFixed(1)}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-red-700 font-medium">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-red-700 dark:text-red-400 font-medium">
                           {inv.maxDcVoltageV}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums">
@@ -924,7 +956,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                                 inv.mpptCount,
                                 '+'
                               )}{' '}
-                              <span className="text-slate-400">
+                              <span className="text-slate-400 dark:text-slate-500">
                                 ({getTotalInverterStrings(inv)}S)
                               </span>
                             </span>
@@ -952,9 +984,9 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                             <button
                               type="button"
                               onClick={() => props.onSelectForSizing(inv.id)}
-                              className="px-2.5 py-1 text-xs font-medium border border-slate-300 rounded text-slate-800 hover:bg-slate-100"
+                              className="px-2.5 py-1 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
-                              {lang === 'my' ? 'ရွေးမည်' : 'Use'}
+                              {pickLang(lang, 'Use', 'ရွေးမည်', '选用')}
                             </button>
                             {isAdmin && (
                               <>
@@ -962,7 +994,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                                   type="button"
                                   aria-label="Edit inverter"
                                   onClick={() => openEditInverter(inv)}
-                                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
+                                  className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
@@ -970,7 +1002,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                                   type="button"
                                   aria-label="Delete inverter"
                                   onClick={() => props.onDeleteItem(inv.id)}
-                                  className="p-1.5 text-slate-400 hover:text-red-700 rounded hover:bg-red-50"
+                                  className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-700 dark:hover:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/50"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -990,19 +1022,24 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
       {/* Edit / Add Panel Modal */}
       {editingPanel && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-black/70 flex items-center justify-center p-4">
           <form
             onSubmit={handleSavePanelForm}
-            className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-semibold text-slate-900">
-                {lang === 'my' ? 'Solar ချပ် Specification ထည့်/ပြင်ရန်' : 'Solar Panel Specification'}
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {pickLang(
+                  lang,
+                  'Solar Panel Specification',
+                  'Solar ချပ် Specification ထည့်/ပြင်ရန်',
+                  '添加 / 编辑光伏组件规格'
+                )}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingPanel(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1010,27 +1047,27 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Manufacturer</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Manufacturer</span>
                 <input
                   required
                   value={editingPanel.manufacturer}
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, manufacturer: e.target.value })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Model</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Model</span>
                 <input
                   required
                   value={editingPanel.model}
                   onChange={(e) => setEditingPanel({ ...editingPanel, model: e.target.value })}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Pmax (W)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Pmax (W)</span>
                 <input
                   type="number"
                   step="any"
@@ -1039,21 +1076,21 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, pmaxW: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Cell Type</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Cell Type</span>
                 <input
                   value={editingPanel.cellType || ''}
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, cellType: e.target.value })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Voc STC (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Voc STC (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1062,11 +1099,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, vocV: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Vmp STC (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Vmp STC (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1075,11 +1112,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, vmpV: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Isc STC (A)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Isc STC (A)</span>
                 <input
                   type="number"
                   step="any"
@@ -1088,11 +1125,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, iscA: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Imp STC (A)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Imp STC (A)</span>
                 <input
                   type="number"
                   step="any"
@@ -1101,11 +1138,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, impA: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Temp Coeff Voc (%/°C)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Temp Coeff Voc (%/°C)</span>
                 <input
                   type="number"
                   step="any"
@@ -1114,11 +1151,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, tempCoeffVocPct: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Temp Coeff Vmp (%/°C)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Temp Coeff Vmp (%/°C)</span>
                 <input
                   type="number"
                   step="any"
@@ -1127,23 +1164,23 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingPanel({ ...editingPanel, tempCoeffVmpPct: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setEditingPanel(null)}
-                className="px-4 py-2 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50"
+                className="px-4 py-2 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50"
               >
                 {busy ? 'Saving...' : 'Save to Cloud'}
               </button>
@@ -1154,19 +1191,24 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
       {/* Edit / Add Inverter Modal */}
       {editingInverter && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-black/70 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveInverterForm}
-            className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-semibold text-slate-900">
-                {lang === 'my' ? 'Inverter Specification ထည့်/ပြင်ရန်' : 'Inverter Specification'}
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {pickLang(
+                  lang,
+                  'Inverter Specification',
+                  'Inverter Specification ထည့်/ပြင်ရန်',
+                  '添加 / 编辑逆变器规格'
+                )}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingInverter(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1174,29 +1216,29 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Manufacturer</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Manufacturer</span>
                 <input
                   required
                   value={editingInverter.manufacturer}
                   onChange={(e) =>
                     setEditingInverter({ ...editingInverter, manufacturer: e.target.value })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1 sm:col-span-2">
-                <span className="font-medium text-slate-700">Model</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Model</span>
                 <input
                   required
                   value={editingInverter.model}
                   onChange={(e) =>
                     setEditingInverter({ ...editingInverter, model: e.target.value })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">AC Power (kW)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">AC Power (kW)</span>
                 <input
                   type="number"
                   step="any"
@@ -1205,11 +1247,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingInverter({ ...editingInverter, acPowerKw: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Max DC Power (W)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Max DC Power (W)</span>
                 <input
                   type="number"
                   step="any"
@@ -1218,11 +1260,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingInverter({ ...editingInverter, maxDcPowerW: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Phase</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Phase</span>
                 <select
                   value={editingInverter.phase}
                   onChange={(e) => {
@@ -1237,7 +1279,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                             : '3-Phase',
                     });
                   }}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md bg-white text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 >
                   <option value="1-Phase">1-Phase</option>
                   <option value="3-Phase">3-Phase</option>
@@ -1245,7 +1287,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Max DC Voltage (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Max DC Voltage (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1257,11 +1299,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       maxDcVoltageV: Number(e.target.value),
                     })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Start Voltage (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Start Voltage (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1273,11 +1315,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       startVoltageV: Number(e.target.value),
                     })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Nominal DC (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Nominal DC (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1289,11 +1331,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       nominalDcVoltageV: Number(e.target.value),
                     })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">MPPT Min (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">MPPT Min (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1302,11 +1344,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingInverter({ ...editingInverter, mpptMinV: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">MPPT Max (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">MPPT Max (V)</span>
                 <input
                   type="number"
                   step="any"
@@ -1315,11 +1357,11 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                   onChange={(e) =>
                     setEditingInverter({ ...editingInverter, mpptMaxV: Number(e.target.value) })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">MPPT Count</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">MPPT Count</span>
                 <input
                   type="number"
                   min={1}
@@ -1332,62 +1374,62 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                       mpptCount: Math.max(1, Number(e.target.value)),
                     })
                   }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Strings / MPPT (e.g. 2 or 2,1)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Strings / MPPT (e.g. 2 or 2,1)</span>
                 <input
                   type="text"
                   required
                   placeholder="2 or 2,1 or 2+1"
                   value={invStringsInput}
                   onChange={(e) => setInvStringsInput(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Max Imp / MPPT (A)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Max Imp / MPPT (A)</span>
                 <input
                   type="text"
                   required
                   placeholder="26 or 26,13"
                   value={invImpInput}
                   onChange={(e) => setInvImpInput(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700">Max Isc / MPPT (A)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Max Isc / MPPT (A)</span>
                 <input
                   type="text"
                   required
                   placeholder="34 or 34,17"
                   value={invIscInput}
                   onChange={(e) => setInvIscInput(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-sm"
+                  className="w-full h-9 px-2.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
             </div>
 
             {invModalError && (
-              <div className="p-2.5 bg-red-50 border border-red-200 rounded text-xs text-red-700">
+              <div className="p-2.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded text-xs text-red-700 dark:text-red-300">
                 {invModalError}
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setEditingInverter(null)}
-                className="px-4 py-2 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50"
+                className="px-4 py-2 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50"
               >
                 {busy ? 'Saving...' : 'Save to Cloud'}
               </button>

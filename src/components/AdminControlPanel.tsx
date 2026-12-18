@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { auth } from '../firebase';
+import { pickLang } from '../i18n/translations';
 import {
   ADMIN_EMAIL,
   clearDeviceSlotsCloud,
@@ -305,9 +306,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       await loadBotStatus();
       if (!botStatus) {
         onToast(
-          lang === 'my'
-            ? 'Server မှ Telegram Key များကို AI Studio App ထဲမှ ဝင် Sync လုပ်ပေးပါ။'
-            : 'Open Admin & Bot inside AI Studio to sync server Telegram keys to Cloud.'
+          pickLang(
+            lang,
+            'Open Admin & Bot inside AI Studio to sync server Telegram keys to Cloud.',
+            'Server မှ Telegram Key များကို AI Studio App ထဲမှ ဝင် Sync လုပ်ပေးပါ။',
+            '请在 AI Studio 中打开管理面板以将服务器 Telegram 密钥同步至云端。'
+          )
         );
         return;
       }
@@ -320,9 +324,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
         forceAllKeys: true,
       });
       onToast(
-        lang === 'my'
-          ? `Cloud Firestore သို့ Key (${res.syncedKeys} ခု) နှင့် Public Verification Key ကို Sync လုပ်ပြီးပါပြီ။`
-          : `Synced ${res.syncedKeys} license key(s) and Public Key to Cloud Firestore.`
+        pickLang(
+          lang,
+          `Synced ${res.syncedKeys} license key(s) and Public Key to Cloud Firestore.`,
+          `Cloud Firestore သို့ Key (${res.syncedKeys} ခု) နှင့် Public Verification Key ကို Sync လုပ်ပြီးပါပြီ။`,
+          `已将 ${res.syncedKeys} 个密钥及公钥同步至云端数据库。`
+        )
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Cloud sync failed.');
@@ -338,9 +345,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       const compressed = await compressLogoFile(file);
       setLogoDataUrl(compressed);
       onToast(
-        lang === 'my'
-          ? 'Logo ပုံကို ပြင်ဆင်ပြီးပါပြီ။ Save Branding နှိပ်၍ Cloud သို့တင်ပါ။'
-          : 'Logo ready. Click Save Branding to sync to all users.'
+        pickLang(
+          lang,
+          'Logo ready. Click Save Branding to sync to all users.',
+          'Logo ပုံကို ပြင်ဆင်ပြီးပါပြီ။ Save Branding နှိပ်၍ Cloud သို့တင်ပါ။',
+          'Logo 已就绪，请点击保存品牌设置同步给所有用户。'
+        )
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Logo upload failed.');
@@ -394,9 +404,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       );
       setViberContacts(cleanedViber);
       onToast(
-        lang === 'my'
-          ? 'Logo, Viber နံပါတ်များ နှင့် Paid Gate ဆက်တင်ကို Cloud သို့ Sync လုပ်ပြီးပါပြီ။'
-          : 'Branding, Viber contacts, and Paid Gate synced to all users.'
+        pickLang(
+          lang,
+          'Branding, Viber contacts, and Paid Gate synced to all users.',
+          'Logo, Viber နံပါတ်များ နှင့် Paid Gate ဆက်တင်ကို Cloud သို့ Sync လုပ်ပြီးပါပြီ။',
+          '品牌 Logo、Viber 联系方式及付费授权设置已同步至所有用户。'
+        )
       );
     } finally {
       setSavingBrand(false);
@@ -440,9 +453,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       );
       await loadBotStatus();
       onToast(
-        lang === 'my'
-          ? 'GitHub / Customer Link ကို သိမ်းဆည်းပြီးပါပြီ။'
-          : 'Saved GitHub / Customer link.'
+        pickLang(
+          lang,
+          'Saved GitHub / Customer link.',
+          'GitHub / Customer Link ကို သိမ်းဆည်းပြီးပါပြီ။',
+          '已保存 GitHub / 客户访问链接。'
+        )
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to save customer URL.');
@@ -457,9 +473,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     try {
       await seedDefaultsToCloud(auth.currentUser.uid);
       onToast(
-        lang === 'my'
-          ? 'Sample Solar & Inverter Database ကို Cloud Firestore သို့ တင်ပြီးပါပြီ။'
-          : 'Seeded default panels and inverters to Cloud Firestore.'
+        pickLang(
+          lang,
+          'Seeded default panels and inverters to Cloud Firestore.',
+          'Sample Solar & Inverter Database ကို Cloud Firestore သို့ တင်ပြီးပါပြီ။',
+          '已将默认组件与逆变器目录写入云端数据库。'
+        )
       );
     } finally {
       setSeeding(false);
@@ -505,9 +524,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             );
             await loadBotStatus();
             onToast(
-              lang === 'my'
-                ? `License Key (${devices} Device) ထုတ်ပေးပြီး Cloud သို့ Sync လုပ်ပြီးပါပြီ။`
-                : `Generated license key (${devices} device limit) and synced to Cloud.`
+              pickLang(
+                lang,
+                `Generated license key (${devices} device limit) and synced to Cloud.`,
+                `License Key (${devices} Device) ထုတ်ပေးပြီး Cloud သို့ Sync လုပ်ပြီးပါပြီ။`,
+                `已生成授权密钥（限 ${devices} 台设备）并同步至云端。`
+              )
             );
             return;
           }
@@ -536,9 +558,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
       setGenNote('');
       await loadCloudDeviceSlots(cloudLicenses);
       onToast(
-        lang === 'my'
-          ? `Cloud License Key (${devices} Device) ကို GitHub Page မှ တိုက်ရိုက်ထုတ်ပြီးပါပြီ။`
-          : `Generated & saved Cloud License Key (${devices} device limit).`
+        pickLang(
+          lang,
+          `Generated & saved Cloud License Key (${devices} device limit).`,
+          `Cloud License Key (${devices} Device) ကို GitHub Page မှ တိုက်ရိုက်ထုတ်ပြီးပါပြီ။`,
+          `已生成并保存云端授权密钥（限 ${devices} 台设备）。`
+        )
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to generate key.');
@@ -572,9 +597,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     setCloudSlotsByKeyId((prev) => ({ ...prev, [keyId]: [] }));
     await loadBotStatus();
     onToast(
-      lang === 'my'
-        ? `Key ${keyId} အတွက် Device Lock ကို Reset လုပ်ပြီးပါပြီ။`
-        : `Cleared bound devices for ${keyId}.`
+      pickLang(
+        lang,
+        `Cleared bound devices for ${keyId}.`,
+        `Key ${keyId} အတွက် Device Lock ကို Reset လုပ်ပြီးပါပြီ။`,
+        `已重置密钥 ${keyId} 的设备绑定记录。`
+      )
     );
   };
 
@@ -631,9 +659,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     await loadBotStatus();
     if (res.ok) {
       onToast(
-        lang === 'my'
-          ? 'Telegram Bot Live Polling Mode ပြန်ဖွင့်ပြီးပါပြီ။'
-          : 'Telegram Bot switched to Live Polling mode.'
+        pickLang(
+          lang,
+          'Telegram Bot switched to Live Polling mode.',
+          'Telegram Bot Live Polling Mode ပြန်ဖွင့်ပြီးပါပြီ။',
+          'Telegram 机器人已切换为实时轮询模式。'
+        )
       );
     } else {
       onToast(data.error || 'Failed to enable polling mode.');
@@ -666,22 +697,33 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
         await loadBotStatus();
         if (patch.rotateInvite) {
           onToast(
-            lang === 'my'
-              ? 'Bot Generator Link အသစ် ပြောင်းလဲပြီးပါပြီ။'
-              : 'Rotated multi-account Bot Generator Link.'
+            pickLang(
+              lang,
+              'Rotated multi-account Bot Generator Link.',
+              'Bot Generator Link အသစ် ပြောင်းလဲပြီးပါပြီ။',
+              '已重新生成多账号机器人授权链接。'
+            )
           );
         } else if (typeof patch.openBotLinkGenMode === 'boolean') {
           onToast(
             patch.openBotLinkGenMode
-              ? lang === 'my'
-                ? 'Open Bot Mode ဖွင့်လိုက်ပါပြီ (မည်သည့် Telegram acc မဆို /gen နိုင်ပါပြီ)။'
-                : 'Open Bot Mode enabled (any Telegram account can generate keys).'
-              : lang === 'my'
-                ? 'Invite-Link Mode သို့ ပြန်ပြောင်းလိုက်ပါပြီ။'
-                : 'Switched back to Bot Invite-Link access mode.'
+              ? pickLang(
+                  lang,
+                  'Open Bot Mode enabled (any Telegram account can generate keys).',
+                  'Open Bot Mode ဖွင့်လိုက်ပါပြီ (မည်သည့် Telegram acc မဆို /gen နိုင်ပါပြီ)။',
+                  '已开启开放机器人模式（任何 Telegram 账号均可生成密钥）。'
+                )
+              : pickLang(
+                  lang,
+                  'Switched back to Bot Invite-Link access mode.',
+                  'Invite-Link Mode သို့ ပြန်ပြောင်းလိုက်ပါပြီ။',
+                  '已切换回邀请链接授权模式。'
+                )
           );
         } else if (patch.removeChatId) {
-          onToast(lang === 'my' ? 'Telegram account ကို ဖယ်ရှားပြီးပါပြီ။' : 'Removed Telegram account.');
+          onToast(
+            pickLang(lang, 'Removed Telegram account.', 'Telegram account ကို ဖယ်ရှားပြီးပါပြီ။', '已移除该 Telegram 账号。')
+          );
         }
       }
     } catch (err) {
@@ -694,12 +736,8 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
     await updateEquipmentRequestStatusCloud(req.id, nextStatus);
     onToast(
       nextStatus === 'completed'
-        ? lang === 'my'
-          ? 'ထည့်သွင်းပြီးအဖြစ် မှတ်သားပြီးပါပြီ။'
-          : 'Marked request as completed.'
-        : lang === 'my'
-          ? 'Pending သို့ ပြန်ပြောင်းပြီးပါပြီ။'
-          : 'Reopened request.'
+        ? pickLang(lang, 'Marked request as completed.', 'ထည့်သွင်းပြီးအဖြစ် မှတ်သားပြီးပါပြီ။', '已标记为已完成。')
+        : pickLang(lang, 'Reopened request.', 'Pending သို့ ပြန်ပြောင်းပြီးပါပြီ။', '已重新打开申请。')
     );
   };
 
@@ -732,9 +770,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           await markEquipmentRequestNotifiedCloud(req.id);
         }
         onToast(
-          lang === 'my'
-            ? 'Telegram Bot ထံသို့ Notification ထပ်မံပေးပို့ပြီးပါပြီ။'
-            : 'Sent notification to Telegram Bot.'
+          pickLang(
+            lang,
+            'Sent notification to Telegram Bot.',
+            'Telegram Bot ထံသို့ Notification ထပ်မံပေးပို့ပြီးပါပြီ။',
+            '已向 Telegram 机器人发送通知。'
+          )
         );
       }
     } catch (err) {
@@ -766,67 +807,90 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
   if (!user) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
+        <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
           <Shield className="w-6 h-6" />
         </div>
-        <h1 className="text-xl font-bold text-slate-900">
-          {lang === 'my' ? 'Admin Cloud & License စီမံခန့်ခွဲမှု' : 'Administrator Cloud Console'}
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          {pickLang(
+            lang,
+            'Administrator Cloud Console',
+            'Admin Cloud & License စီမံခန့်ခွဲမှု',
+            '管理员云端控制台'
+          )}
         </h1>
-        <p className="text-sm text-slate-600 leading-relaxed">
-          {lang === 'my'
-            ? `Solar Database CSV တင်ရန်၊ Website Logo ပြောင်းရန် နှင့် Telegram License Key Bot စီမံရန် Admin Google Account (${ADMIN_EMAIL}) ဖြင့် ဝင်ရောက်ပါ။`
-            : `Sign in with the administrator Google account (${ADMIN_EMAIL}) to publish CSV updates to all users, upload a custom logo, and manage Telegram license keys.`}
+        <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+          {pickLang(
+            lang,
+            `Sign in with the administrator Google account (${ADMIN_EMAIL}) to publish CSV updates to all users, upload a custom logo, and manage Telegram license keys.`,
+            `Solar Database CSV တင်ရန်၊ Website Logo ပြောင်းရန် နှင့် Telegram License Key Bot စီမံရန် Admin Google Account (${ADMIN_EMAIL}) ဖြင့် ဝင်ရောက်ပါ။`,
+            `请使用管理员 Google 账号 (${ADMIN_EMAIL}) 登录，以向所有用户发布设备目录更新、上传品牌 Logo 并管理 Telegram 授权密钥机器人。`
+          )}
         </p>
         <button
           type="button"
           onClick={onSignIn}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800"
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400"
         >
           <LogIn className="w-4 h-4" />
-          {lang === 'my' ? 'Admin Google ဖြင့် ဝင်မည်' : 'Sign In with Google'}
+          {pickLang(lang, 'Sign In with Google', 'Admin Google ဖြင့် ဝင်မည်', '使用 Google 登录')}
         </button>
 
         {adminAuthError === 'unauthorized-domain' && (
-          <div className="text-left p-4 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2">
+          <div className="text-left p-4 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-950 dark:text-amber-100 space-y-2">
             <div className="font-bold">
-              {lang === 'my'
-                ? 'GitHub Page / Domain အသစ်မှ Admin Login ဝင်ရန် ၁ ကြိမ် ခွင့်ပြုချက်ထည့်ပေးရပါမည်'
-                : 'One-Time Setup Required to Sign In as Admin from This Domain'}
+              {pickLang(
+                lang,
+                'One-Time Setup Required to Sign In as Admin from This Domain',
+                'GitHub Page / Domain အသစ်မှ Admin Login ဝင်ရန် ၁ ကြိမ် ခွင့်ပြုချက်ထည့်ပေးရပါမည်',
+                '首次从此域名登录管理员需要一次域名授权设置'
+              )}
             </div>
-            <p className="text-amber-900 leading-relaxed">
-              {lang === 'my'
-                ? 'လက်ရှိ Domain ကို Firebase Authentication တွင် ခွင့်ပြုစာရင်း (Authorized domains) မထည့်ရသေး၍ Google Login ပိတ်ထားခြင်းဖြစ်ပါသည် (သာမန် License Customer များ Admin ထဲ ဝင်ခွင့်မရှိပါ)။ Admin ကိုယ်တိုင် ဤ Link မှ ဝင်လိုပါက အောက်ပါအတိုင်း ၁ ကြိမ်သာ ထည့်ပေးပါ:'
-                : 'Regular license users cannot access Admin & Bot. If you are the Admin trying to sign in from this domain, add this hostname once in Firebase Console:'}
+            <p className="text-amber-900 dark:text-amber-200 leading-relaxed">
+              {pickLang(
+                lang,
+                'Regular license users cannot access Admin & Bot. If you are the Admin trying to sign in from this domain, add this hostname once in Firebase Console:',
+                'လက်ရှိ Domain ကို Firebase Authentication တွင် ခွင့်ပြုစာရင်း (Authorized domains) မထည့်ရသေး၍ Google Login ပိတ်ထားခြင်းဖြစ်ပါသည် (သာမန် License Customer များ Admin ထဲ ဝင်ခွင့်မရှိပါ)။ Admin ကိုယ်တိုင် ဤ Link မှ ဝင်လိုပါက အောက်ပါအတိုင်း ၁ ကြိမ်သာ ထည့်ပေးပါ:',
+                '普通授权用户无法进入管理后台。如果您是管理员并希望在此域名登录，请在 Firebase 控制台中添加一次当前域名：'
+              )}
             </p>
-            <div className="flex flex-wrap items-center gap-2 bg-white border border-amber-200 rounded p-2">
-              <code className="font-mono text-xs text-slate-900 flex-1 break-all">
+            <div className="flex flex-wrap items-center gap-2 bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded p-2">
+              <code className="font-mono text-xs text-slate-900 dark:text-slate-100 flex-1 break-all">
                 {window.location.hostname}
               </code>
               <button
                 type="button"
                 onClick={() => copyText(window.location.hostname, 'auth-domain')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded hover:bg-slate-800 dark:hover:bg-amber-400"
               >
                 {copiedId === 'auth-domain' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                {lang === 'my' ? 'Domain ကူးရန်' : 'Copy Domain'}
+                {pickLang(lang, 'Copy Domain', 'Domain ကူးရန်', '复制域名')}
               </button>
             </div>
-            <ol className="list-decimal list-inside space-y-1 text-[11px] text-amber-900">
+            <ol className="list-decimal list-inside space-y-1 text-[11px] text-amber-900 dark:text-amber-200">
               <li>
-                {lang === 'my'
-                  ? 'Firebase Console -> Authentication -> Settings -> Authorized domains သို့သွားပါ။'
-                  : 'Open Firebase Console -> Authentication -> Settings -> Authorized domains.'}
+                {pickLang(
+                  lang,
+                  'Open Firebase Console -> Authentication -> Settings -> Authorized domains.',
+                  'Firebase Console -> Authentication -> Settings -> Authorized domains သို့သွားပါ။',
+                  '打开 Firebase Console -> Authentication -> Settings -> Authorized domains。'
+                )}
               </li>
               <li>
-                {lang === 'my'
-                  ? `"Add domain" နှိပ်ပြီး ${window.location.hostname} ကို ထည့်သိမ်းပါ။`
-                  : `Click "Add domain" and save ${window.location.hostname}.`}
+                {pickLang(
+                  lang,
+                  `Click "Add domain" and save ${window.location.hostname}.`,
+                  `"Add domain" နှိပ်ပြီး ${window.location.hostname} ကို ထည့်သိမ်းပါ။`,
+                  `点击 "Add domain" 并保存 ${window.location.hostname}。`
+                )}
               </li>
               <li>
-                {lang === 'my'
-                  ? 'ပြီးလျှင် ဤ Page ကို Refresh လုပ်ပြီး Admin Google ဖြင့် ဝင်နိုင်ပါပြီ။'
-                  : 'Refresh this page and click Sign In with Google again.'}
+                {pickLang(
+                  lang,
+                  'Refresh this page and click Sign In with Google again.',
+                  'ပြီးလျှင် ဤ Page ကို Refresh လုပ်ပြီး Admin Google ဖြင့် ဝင်နိုင်ပါပြီ။',
+                  '完成后刷新本页即可重新使用管理员 Google 账号登录。'
+                )}
               </li>
             </ol>
             <a
@@ -836,13 +900,18 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-amber-600 text-white font-semibold hover:bg-amber-700"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              {lang === 'my' ? 'Firebase Authorized Domains ဖွင့်ရန်' : 'Open Firebase Authorized Domains'}
+              {pickLang(
+                lang,
+                'Open Firebase Authorized Domains',
+                'Firebase Authorized Domains ဖွင့်ရန်',
+                '打开 Firebase 授权域名设置'
+              )}
             </a>
           </div>
         )}
 
         {adminAuthError && adminAuthError !== 'unauthorized-domain' && (
-          <div className="text-left p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+          <div className="text-left p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-200">
             {adminAuthError}
           </div>
         )}
@@ -852,22 +921,34 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
   if (!isAdmin) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
-        <h2 className="text-lg font-bold text-slate-900">
-          {lang === 'my' ? 'Admin အကောင့် မဟုတ်ပါ' : 'Signed In as Standard User'}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-4">
+        <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+          {pickLang(lang, 'Signed In as Standard User', 'Admin အကောင့် မဟုတ်ပါ', '当前为普通用户账号')}
         </h2>
-        <p className="text-sm text-slate-600">
-          Signed in as <strong className="font-mono">{user.email}</strong>. Only{' '}
-          <strong className="font-mono">{ADMIN_EMAIL}</strong> can edit the shared cloud
-          database, branding logo, and licenses.
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          {pickLang(
+            lang,
+            <>
+              Signed in as <strong className="font-mono text-slate-900 dark:text-slate-100">{user.email}</strong>. Only{' '}
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{ADMIN_EMAIL}</strong> can edit the shared cloud database, branding logo, and licenses.
+            </>,
+            <>
+              Signed in as <strong className="font-mono text-slate-900 dark:text-slate-100">{user.email}</strong>. Only{' '}
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{ADMIN_EMAIL}</strong> can edit the shared cloud database, branding logo, and licenses.
+            </>,
+            <>
+              当前登录账号为 <strong className="font-mono text-slate-900 dark:text-slate-100">{user.email}</strong>。仅{' '}
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{ADMIN_EMAIL}</strong> 有权限修改云端数据库、品牌 Logo 及授权密钥。
+            </>
+          )}
         </p>
         <button
           type="button"
           onClick={onSignOut}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium border border-slate-300 rounded-md hover:bg-slate-50"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
         >
           <LogOut className="w-3.5 h-3.5" />
-          Sign Out
+          {pickLang(lang, 'Sign Out', 'Sign Out', '退出登录')}
         </button>
       </div>
     );
@@ -951,7 +1032,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Admin Header & Firebase Cloud Status */}
-      <section className="bg-slate-950 text-white rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-slate-950 dark:bg-slate-900 border border-slate-800 text-white rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs font-medium text-amber-400">
             Firebase Spark Free Cloud · Real-Time Sync Active
@@ -976,54 +1057,60 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           >
             <CloudUpload className="w-4 h-4" />
             {seeding
-              ? 'Uploading...'
-              : lang === 'my'
-                ? 'Default Catalog ကို Cloud တင်မည်'
-                : 'Push Default Catalog to Cloud'}
+              ? pickLang(lang, 'Uploading...', 'တင်နေသည်...', '上传中...')
+              : pickLang(
+                  lang,
+                  'Push Default Catalog to Cloud',
+                  'Default Catalog ကို Cloud တင်မည်',
+                  '推送默认目录到云端'
+                )}
           </button>
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-700 text-slate-200 rounded-md hover:bg-slate-900 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-700 text-slate-200 rounded-md hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sign Out
+            {pickLang(lang, 'Sign Out', 'Sign Out', '退出登录')}
           </button>
         </div>
       </section>
 
       {/* GitHub Pages & Customer Access Link Banner */}
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <LinkIcon className="w-4 h-4 text-amber-600 shrink-0" />
-            <h2 className="text-sm font-bold text-slate-900">
-              {lang === 'my'
-                ? 'GitHub Pages Link ချိတ်ဆက်ရန် (VPN မလိုဘဲ Telegram Bot မှ ထုတ်ပေးမည့် Link)'
-                : 'GitHub Pages & Customer Link (Auto-included in Telegram Bot Key Messages)'}
+            <LinkIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {pickLang(
+                lang,
+                'GitHub Pages & Customer Link (Auto-included in Telegram Bot Key Messages)',
+                'GitHub Pages Link ချိတ်ဆက်ရန် (VPN မလိုဘဲ Telegram Bot မှ ထုတ်ပေးမည့် Link)',
+                'GitHub Pages 与客户访问链接（Telegram 机器人发卡时自动附带）'
+              )}
             </h2>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => copyText(activeCustomerUrl, 'customer-url')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 whitespace-nowrap shrink-0"
             >
               {copiedId === 'customer-url' ? (
                 <Check className="w-3.5 h-3.5" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
-              {lang === 'my' ? 'Link ကူးယူရန်' : 'Copy Customer Link'}
+              {pickLang(lang, 'Copy Customer Link', 'Link ကူးယူရန်', '复制客户链接')}
             </button>
             <a
               href={activeCustomerUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              Open
+              {pickLang(lang, 'Open', 'Open', '打开')}
             </a>
           </div>
         </div>
@@ -1034,7 +1121,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             value={customerUrlInput}
             onChange={(e) => setCustomerUrlInput(e.target.value)}
             placeholder="https://blessing2608.github.io/uniquesolarpro"
-            className="flex-1 h-9 px-3 text-xs font-mono border border-slate-300 rounded-md bg-slate-50 focus:bg-white focus:outline-none focus:border-amber-600"
+            className="flex-1 h-9 px-3 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
           />
           <button
             type="button"
@@ -1043,77 +1130,98 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             className="px-4 h-9 text-xs font-semibold bg-amber-600 text-white rounded-md hover:bg-amber-700 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {savingUrl
-              ? 'Saving...'
-              : lang === 'my'
-                ? 'Telegram Bot Link သိမ်းမည်'
-                : 'Save Link for Bot'}
+              ? pickLang(lang, 'Saving...', 'သိမ်းနေသည်...', '保存中...')
+              : pickLang(lang, 'Save Link for Bot', 'Telegram Bot Link သိမ်းမည်', '保存机器人链接')}
           </button>
         </div>
 
-        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-          <div className="font-semibold text-slate-900">
-            {lang === 'my'
-              ? 'VPN မလိုဘဲ GitHub Link ဖြင့် ချိတ်ဆက်နည်း (၃ ဆင့်):'
-              : 'Connect GitHub Pages (VPN-Free Customer Access in 3 Steps):'}
+        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+          <div className="font-semibold text-slate-900 dark:text-slate-100">
+            {pickLang(
+              lang,
+              'Connect GitHub Pages (VPN-Free Customer Access in 3 Steps):',
+              'VPN မလိုဘဲ GitHub Link ဖြင့် ချိတ်ဆက်နည်း (၃ ဆင့်):',
+              '连接 GitHub Pages（3 步实现客户免 VPN 直接访问）：'
+            )}
           </div>
-          <ol className="list-decimal list-inside space-y-1 text-[11px] sm:text-xs text-slate-600">
+          <ol className="list-decimal list-inside space-y-1 text-[11px] sm:text-xs text-slate-600 dark:text-slate-400">
             <li>
-              {lang === 'my'
-                ? 'AI Studio ညာဘက်အပေါ်ရှိ GitHub Icon မှတစ်ဆင့် GitHub Repository ထဲသို့ Push လုပ်ပါ (GitHub Pages Workflow ဖိုင်ကို အလိုအလျောက် ထည့်ပေးပြီးသားဖြစ်ပါသည်)။'
-                : 'Push this project to GitHub using the AI Studio GitHub button (automated GitHub Pages workflow is already included).'}
+              {pickLang(
+                lang,
+                'Push this project to GitHub using the AI Studio GitHub button (automated GitHub Pages workflow is already included).',
+                'AI Studio ညာဘက်အပေါ်ရှိ GitHub Icon မှတစ်ဆင့် GitHub Repository ထဲသို့ Push လုပ်ပါ (GitHub Pages Workflow ဖိုင်ကို အလိုအလျောက် ထည့်ပေးပြီးသားဖြစ်ပါသည်)။',
+                '使用 GitHub 按钮将项目推送到您的 GitHub 仓库（已内置自动部署工作流）。'
+              )}
             </li>
             <li>
-              {lang === 'my'
-                ? 'GitHub Repo -> Settings -> Pages -> Source တွင် "GitHub Actions" ကိုရွေးပါ။ ပြီးလျှင် ရလာသော https://username.github.io/repo-name Link ကို အပေါ်တွင်ထည့်ပြီး Save နှိပ်ပါ (သို့မဟုတ် Telegram Bot တွင် /seturl https://... ပို့ပါ)။'
-                : 'In GitHub Repo -> Settings -> Pages -> Source, choose "GitHub Actions". Paste your https://username.github.io/repo-name URL above and Save (or send /seturl in Telegram).'}
+              {pickLang(
+                lang,
+                'In GitHub Repo -> Settings -> Pages -> Source, choose "GitHub Actions". Paste your https://username.github.io/repo-name URL above and Save (or send /seturl in Telegram).',
+                'GitHub Repo -> Settings -> Pages -> Source တွင် "GitHub Actions" ကိုရွေးပါ။ ပြီးလျှင် ရလာသော https://username.github.io/repo-name Link ကို အပေါ်တွင်ထည့်ပြီး Save နှိပ်ပါ (သို့မဟုတ် Telegram Bot တွင် /seturl https://... ပို့ပါ)။',
+                '在 GitHub 仓库 -> Settings -> Pages -> Source 中选择 "GitHub Actions"，将生成的 https://username.github.io/repo-name 链接粘贴到上方保存（或在 Telegram 发送 /seturl）。'
+              )}
             </li>
             <li>
-              {lang === 'my'
-                ? 'Telegram Bot မှ /gen30 ထုတ်တိုင်း GitHub Link + 1-Click Activation Link တန်းပို့ပေးပါမည်။ Customer များ VPN ခံစရာမလိုဘဲ တန်းဝင်သုံးနိုင်ပါပြီ။'
-                : 'Every key generated by the Telegram Bot will automatically send your GitHub link + signed 1-Click activation link so customers open without VPN.'}
+              {pickLang(
+                lang,
+                'Every key generated by the Telegram Bot will automatically send your GitHub link + signed 1-Click activation link so customers open without VPN.',
+                'Telegram Bot မှ /gen30 ထုတ်တိုင်း GitHub Link + 1-Click Activation Link တန်းပို့ပေးပါမည်။ Customer များ VPN ခံစရာမလိုဘဲ တန်းဝင်သုံးနိုင်ပါပြီ။',
+                '此后每次通过 Telegram 机器人生成密钥时，都会自动发送您的 GitHub 链接和一键签名激活链接。'
+              )}
             </li>
           </ol>
         </div>
       </section>
 
       {/* Customer Requests Notification Inbox */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="relative">
-              <Bell className="w-5 h-5 text-amber-600" />
+              <Bell className="w-5 h-5 text-amber-600 dark:text-amber-400" />
               {equipmentRequests.some((r) => r.status === 'pending') && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white" />
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white dark:ring-slate-900" />
               )}
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {lang === 'my'
-                  ? `Customer Brand / PDF / ဓာတ်ပုံ တောင်းဆိုချက်များ (${equipmentRequests.filter((r) => r.status === 'pending').length} ခုအသစ်)`
-                  : `Customer Brand & Datasheet Requests (${equipmentRequests.filter((r) => r.status === 'pending').length} Pending)`}
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {pickLang(
+                  lang,
+                  `Customer Brand & Datasheet Requests (${equipmentRequests.filter((r) => r.status === 'pending').length} Pending)`,
+                  `Customer Brand / PDF / ဓာတ်ပုံ တောင်းဆိုချက်များ (${equipmentRequests.filter((r) => r.status === 'pending').length} ခုအသစ်)`,
+                  `客户品牌 / 规格书申请 (${equipmentRequests.filter((r) => r.status === 'pending').length} 条待处理)`
+                )}
               </h2>
-              <p className="text-xs text-slate-500">
-                {lang === 'my'
-                  ? 'License ဝယ်ထားသူများမှ ပို့လာသော PDF၊ ဓာတ်ပုံ နှင့် Brand စာရင်းများကို ကြည့်ရှုပြီး Cloud Catalog ထဲ ထည့်သွင်းပေးနိုင်ပါသည်။'
-                  : 'Review PDFs, nameplate photos, and typed requests submitted by licensed customers.'}
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {pickLang(
+                  lang,
+                  'Review PDFs, nameplate photos, and typed requests submitted by licensed customers.',
+                  'License ဝယ်ထားသူများမှ ပို့လာသော PDF၊ ဓာတ်ပုံ နှင့် Brand စာရင်းများကို ကြည့်ရှုပြီး Cloud Catalog ထဲ ထည့်သွင်းပေးနိုင်ပါသည်။',
+                  '查看已授权客户提交的 PDF、铭牌照片和设备品牌申请，并添加至云端目录。'
+                )}
               </p>
             </div>
           </div>
         </div>
 
         {equipmentRequests.length === 0 ? (
-          <div className="p-4 rounded-lg border border-dashed border-slate-200 text-xs text-slate-500 text-center">
-            {lang === 'my'
-              ? 'Customer များမှ Brand / Datasheet တောင်းဆိုချက် မရှိသေးပါ။'
-              : 'No customer equipment requests yet.'}
+          <div className="p-4 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 text-center">
+            {pickLang(
+              lang,
+              'No customer equipment requests yet.',
+              'Customer များမှ Brand / Datasheet တောင်းဆိုချက် မရှိသေးပါ။',
+              '暂无客户品牌 / 规格书申请。'
+            )}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-[420px] overflow-y-auto">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg max-h-[420px] overflow-y-auto">
             {equipmentRequests.map((req) => (
               <div
                 key={req.id}
                 className={`p-4 flex flex-col md:flex-row md:items-start justify-between gap-4 text-xs ${
-                  req.status === 'pending' ? 'bg-amber-50/40' : 'bg-white opacity-80'
+                  req.status === 'pending'
+                    ? 'bg-amber-50/40 dark:bg-amber-950/20'
+                    : 'bg-white dark:bg-slate-900 opacity-80'
                 }`}
               >
                 <div className="space-y-1.5 min-w-0 flex-1">
@@ -1121,49 +1229,55 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
                         req.status === 'pending'
-                          ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                          : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700'
+                          : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
                       }`}
                     >
                       {req.status === 'pending'
-                        ? lang === 'my'
-                          ? 'အသစ် (Pending)'
-                          : 'PENDING'
-                        : lang === 'my'
-                          ? 'ပြီးစီး (Done)'
-                          : 'DONE'}
+                        ? pickLang(lang, 'PENDING', 'အသစ် (Pending)', '待处理')
+                        : pickLang(lang, 'DONE', 'ပြီးစီး (Done)', '已完成')}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
                       {req.requestType === 'inverter'
                         ? 'Inverter'
                         : req.requestType === 'other'
                           ? 'Both / Other'
                           : 'Solar Panel'}
                     </span>
-                    <span className="font-bold text-slate-900 text-sm">{req.brandModel}</span>
+                    <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                      {req.brandModel}
+                    </span>
                     {req.createdAtIso && (
-                      <span className="text-slate-400 font-mono text-[11px]">
+                      <span className="text-slate-400 dark:text-slate-500 font-mono text-[11px]">
                         {req.createdAtIso.slice(0, 16).replace('T', ' ')}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
                     {req.customerName && (
                       <span>
-                        Customer: <strong className="text-slate-800">{req.customerName}</strong>
+                        Customer:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {req.customerName}
+                        </strong>
                       </span>
                     )}
                     {req.licenseKeyId && (
                       <span>
-                        Key: <code className="font-mono text-slate-800">{req.licenseKeyId}</code>
+                        Key:{' '}
+                        <code className="font-mono text-slate-800 dark:text-slate-200">
+                          {req.licenseKeyId}
+                        </code>
                         {req.planName ? ` (${req.planName})` : ''}
                       </span>
                     )}
                     <span>Device: {req.deviceLabel}</span>
                     <span
                       className={
-                        req.notifiedTelegram ? 'text-emerald-700 font-medium' : 'text-amber-700'
+                        req.notifiedTelegram
+                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                          : 'text-amber-700 dark:text-amber-400'
                       }
                     >
                       {req.notifiedTelegram ? 'Telegram Notified' : 'Cloud Saved'}
@@ -1171,7 +1285,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                   </div>
 
                   {req.messageText && (
-                    <p className="text-slate-800 bg-white border border-slate-200 rounded-md p-2.5 whitespace-pre-wrap">
+                    <p className="text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md p-2.5 whitespace-pre-wrap">
                       {req.messageText}
                     </p>
                   )}
@@ -1182,9 +1296,9 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDownloadRequestAttachment(req)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-200 bg-red-50 text-red-900 font-medium hover:bg-red-100"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200 font-medium hover:bg-red-100 dark:hover:bg-red-900/60"
                         >
-                          <FileText className="w-3.5 h-3.5 text-red-600" />
+                          <FileText className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
                           <span>{req.attachmentName || 'datasheet.pdf'}</span>
                           <Download className="w-3.5 h-3.5" />
                         </button>
@@ -1193,12 +1307,12 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                           <img
                             src={req.attachmentDataUrl}
                             alt={req.attachmentName || req.brandModel}
-                            className="h-20 w-28 object-cover rounded border border-slate-200 bg-white"
+                            className="h-20 w-28 object-cover rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
                           />
                           <button
                             type="button"
                             onClick={() => handleDownloadRequestAttachment(req)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700"
                           >
                             <Download className="w-3.5 h-3.5" />
                             {req.attachmentName || 'Download Photo'}
@@ -1215,36 +1329,32 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     onClick={() => handleToggleRequestStatus(req)}
                     className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border font-medium whitespace-nowrap ${
                       req.status === 'pending'
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                     }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     {req.status === 'pending'
-                      ? lang === 'my'
-                        ? 'ထည့်ပြီး (Done)'
-                        : 'Mark Done'
-                      : lang === 'my'
-                        ? 'Reopen'
-                        : 'Reopen'}
+                      ? pickLang(lang, 'Mark Done', 'ထည့်ပြီး (Done)', '标记完成')
+                      : pickLang(lang, 'Reopen', 'Reopen', '重新打开')}
                   </button>
                   {!isStaticHostOnly && (
                     <button
                       type="button"
                       onClick={() => handleResendRequestTelegram(req)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/60 whitespace-nowrap"
                     >
                       <Send className="w-3 h-3" />
-                      {lang === 'my' ? 'Bot ထံပို့' : 'Send to Bot'}
+                      {pickLang(lang, 'Send to Bot', 'Bot ထံပို့', '发送至机器人')}
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => void deleteEquipmentRequestCloud(req.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 bg-white text-red-700 hover:bg-red-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 dark:border-red-900 bg-white dark:bg-slate-800 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 whitespace-nowrap"
                   >
                     <Trash2 className="w-3 h-3" />
-                    {lang === 'my' ? 'ဖျက်မည်' : 'Delete'}
+                    {pickLang(lang, 'Delete', 'ဖျက်မည်', '删除')}
                   </button>
                 </div>
               </div>
@@ -1255,23 +1365,29 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Logo Upload, Branding & Paid License Gate */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              {lang === 'my'
-                ? 'Logo Upload နှင့် Paid Gate ဆက်တင်'
-                : 'Logo Upload & Paid Access Settings'}
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {pickLang(
+                lang,
+                'Logo Upload & Paid Access Settings',
+                'Logo Upload နှင့် Paid Gate ဆက်တင်',
+                '品牌 Logo 与付费授权设置'
+              )}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {lang === 'my'
-                ? 'Admin မှ တင်လိုက်သော Logo နှင့် ဆက်တင်များသည် User အားလုံးထံ ချက်ချင်းပြောင်းလဲသွားပါမည်။'
-                : 'Uploaded logo and licensing controls sync immediately to every user.'}
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {pickLang(
+                lang,
+                'Uploaded logo and licensing controls sync immediately to every user.',
+                'Admin မှ တင်လိုက်သော Logo နှင့် ဆက်တင်များသည် User အားလုံးထံ ချက်ချင်းပြောင်းလဲသွားပါမည်။',
+                '上传的 Logo 与授权开关将立即同步给所有用户。'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleSaveBranding} className="space-y-4">
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+              <div className="w-16 h-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
                 {logoDataUrl ? (
                   <img
                     src={logoDataUrl}
@@ -1280,16 +1396,16 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     className="w-full h-full object-contain p-1"
                   />
                 ) : (
-                  <span className="text-[11px] text-slate-400 text-center px-1">
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500 text-center px-1">
                     Default Solar Icon
                   </span>
                 )}
               </div>
               <div className="space-y-2 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 cursor-pointer">
                     <ImagePlus className="w-3.5 h-3.5" />
-                    {lang === 'my' ? 'Logo ပုံတင်ရန်' : 'Upload Logo'}
+                    {pickLang(lang, 'Upload Logo', 'Logo ပုံတင်ရန်', '上传 Logo')}
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -1301,39 +1417,44 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => setLogoDataUrl('')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-red-700 border border-red-200 rounded-md hover:bg-red-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900 rounded-md hover:bg-red-50 dark:hover:bg-red-950/50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      Remove
+                      {pickLang(lang, 'Remove', 'Remove', '移除')}
                     </button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   PNG, JPG, WebP, or SVG (auto-compressed for instant cloud sync)
                 </p>
               </div>
             </div>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-slate-700">Brand / Website Name</span>
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                {pickLang(lang, 'Brand / Website Name', 'Brand / Website Name', '品牌 / 网站名称')}
+              </span>
               <input
                 type="text"
                 maxLength={80}
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
-                className="w-full h-9 px-3 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+                className="w-full h-9 px-3 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
               />
             </label>
 
             {/* Multiple Viber Contact Numbers */}
-            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2.5">
+            <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                  <PhoneCall className="w-3.5 h-3.5 text-[#7360f2]" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  <PhoneCall className="w-3.5 h-3.5 text-[#7360f2] dark:text-[#a295ff]" />
                   <span>
-                    {lang === 'my'
-                      ? 'Viber ဆက်သွယ်ရန် နံပါတ်များ (နှစ်ခု/သုံးခု ကြိုက်သလောက်ထည့်နိုင်)'
-                      : 'Viber Contact Numbers (Add Multiple)'}
+                    {pickLang(
+                      lang,
+                      'Viber Contact Numbers (Add Multiple)',
+                      'Viber ဆက်သွယ်ရန် နံပါတ်များ (နှစ်ခု/သုံးခု ကြိုက်သလောက်ထည့်နိုင်)',
+                      'Viber 联系电话（可添加多个）'
+                    )}
                   </span>
                 </div>
                 <button
@@ -1342,15 +1463,18 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#7360f2] text-white rounded hover:bg-[#5f4ce0] shrink-0"
                 >
                   <Plus className="w-3 h-3" />
-                  {lang === 'my' ? 'နံပါတ်ထပ်ထည့်' : 'Add Viber'}
+                  {pickLang(lang, 'Add Viber', 'နံပါတ်ထပ်ထည့်', '添加号码')}
                 </button>
               </div>
 
               {viberContacts.length === 0 ? (
-                <p className="text-[11px] text-slate-500">
-                  {lang === 'my'
-                    ? 'Viber နံပါတ် မထည့်ရသေးပါ။ "+ နံပါတ်ထပ်ထည့်" ကိုနှိပ်ပြီး Customer များ နှိပ်တာနဲ့ တန်းရောက်မည့် Viber ဖုန်းနံပါတ်များ ထည့်နိုင်ပါသည်။'
-                    : 'No Viber numbers added yet. Click "+ Add Viber" to display direct Viber chat buttons on the user gate.'}
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {pickLang(
+                    lang,
+                    'No Viber numbers added yet. Click "+ Add Viber" to display direct Viber chat buttons on the user gate.',
+                    'Viber နံပါတ် မထည့်ရသေးပါ။ "+ နံပါတ်ထပ်ထည့်" ကိုနှိပ်ပြီး Customer များ နှိပ်တာနဲ့ တန်းရောက်မည့် Viber ဖုန်းနံပါတ်များ ထည့်နိုင်ပါသည်။',
+                    '尚未添加 Viber 号码。点击上方“添加号码”即可在激活页展示一键联系按钮。'
+                  )}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1359,10 +1483,10 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                       <input
                         type="text"
                         maxLength={40}
-                        placeholder={lang === 'my' ? 'အမည် (ဥပမာ Sales 1)' : 'Label (e.g. Sales 1)'}
+                        placeholder={pickLang(lang, 'Label (e.g. Sales 1)', 'အမည် (ဥပမာ Sales 1)', '名称 (例如 Sales 1)')}
                         value={item.label}
                         onChange={(e) => handleUpdateViberContact(idx, 'label', e.target.value)}
-                        className="w-full sm:w-32 h-8 px-2.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:border-[#7360f2]"
+                        className="w-full sm:w-32 h-8 px-2.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#7360f2]"
                       />
                       <input
                         type="text"
@@ -1370,13 +1494,13 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         placeholder="0979... / +95979..."
                         value={item.phone}
                         onChange={(e) => handleUpdateViberContact(idx, 'phone', e.target.value)}
-                        className="flex-1 min-w-[140px] h-8 px-2.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:border-[#7360f2]"
+                        className="flex-1 min-w-[140px] h-8 px-2.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#7360f2]"
                       />
                       {item.phone.trim().length >= 3 && (
                         <a
                           href={buildViberChatUrl(item.phone)}
                           title="Test Viber Link"
-                          className="h-8 px-2 inline-flex items-center justify-center border border-slate-300 rounded-md bg-white text-[#7360f2] hover:bg-slate-100 shrink-0"
+                          className="h-8 px-2 inline-flex items-center justify-center border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-[#7360f2] dark:text-[#a295ff] hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
@@ -1385,23 +1509,26 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         type="button"
                         onClick={() => handleRemoveViberContact(idx)}
                         title="Remove"
-                        className="h-8 px-2 inline-flex items-center justify-center border border-red-200 rounded-md bg-white text-red-600 hover:bg-red-50 shrink-0"
+                        className="h-8 px-2 inline-flex items-center justify-center border border-red-200 dark:border-red-900 rounded-md bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ))}
-                  <p className="text-[11px] text-slate-500">
-                    {lang === 'my'
-                      ? '09... ဖြင့်ထည့်လျှင်လည်း Viber ဖွင့်သည့်အခါ +959... အဖြစ် အလိုအလျောက် ပြောင်းဖွင့်ပေးပါမည်။'
-                      : 'Local 09... numbers automatically convert to +959... for direct Viber app launch.'}
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {pickLang(
+                      lang,
+                      'Local 09... numbers automatically convert to +959... for direct Viber app launch.',
+                      '09... ဖြင့်ထည့်လျှင်လည်း Viber ဖွင့်သည့်အခါ +959... အဖြစ် အလိုအလျောက် ပြောင်းဖွင့်ပေးပါမည်။',
+                      '输入本地 09... 号码时，系统会自动转换为 +959... 以直接拉起 Viber 应用。'
+                    )}
                   </p>
                 </div>
               )}
             </div>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-slate-700">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
                 Telegram Bot Username (optional, shown on paid gate)
               </span>
               <input
@@ -1410,15 +1537,15 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                 placeholder="@UniqueSolarLicenseBot"
                 value={botUsername}
                 onChange={(e) => setBotUsername(e.target.value)}
-                className="w-full h-9 px-3 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:border-amber-600"
+                className="w-full h-9 px-3 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
               />
             </label>
 
             <label
               className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer ${
                 requireLicense
-                  ? 'border-emerald-300 bg-emerald-50/60'
-                  : 'border-amber-300 bg-amber-50/70'
+                  ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/35'
+                  : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/35'
               }`}
             >
               <input
@@ -1428,15 +1555,21 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                 className="mt-0.5"
               />
               <div className="text-xs">
-                <div className="font-semibold text-slate-900">
-                  {lang === 'my'
-                    ? 'Paid User ဖြစ်မှသာ ဝင်သုံးခွင့်ပြုမည် (Paid License Gate)'
-                    : 'Require Paid License Key for Users'}
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  {pickLang(
+                    lang,
+                    'Require Paid License Key for Users',
+                    'Paid User ဖြစ်မှသာ ဝင်သုံးခွင့်ပြုမည် (Paid License Gate)',
+                    '启用付费授权门禁（仅限授权密钥用户进入）'
+                  )}
                 </div>
-                <div className="text-slate-600 mt-0.5">
-                  {lang === 'my'
-                    ? 'ဖွင့်ထားပါက Paid License Key ထည့်ပြီးမှသာ System ထဲ ဝင်သုံးနိုင်မည်ဖြစ်ပြီး ရှေ့ဆုံးစာမျက်နှာတွင် Viber နံပါတ်များ ပေါ်နေပါမည်။'
-                    : 'Enforces valid license expiration and per-key device limits for all non-admin visitors, showing Viber contacts on the front gate.'}
+                <div className="text-slate-600 dark:text-slate-400 mt-0.5">
+                  {pickLang(
+                    lang,
+                    'Enforces valid license expiration and per-key device limits for all non-admin visitors, showing Viber contacts on the front gate.',
+                    'ဖွင့်ထားပါက Paid License Key ထည့်ပြီးမှသာ System ထဲ ဝင်သုံးနိုင်မည်ဖြစ်ပြီး ရှေ့ဆုံးစာမျက်နှာတွင် Viber နံပါတ်များ ပေါ်နေပါမည်။',
+                    '开启后所有访客须输入有效授权密钥才能进入系统，并在激活页面显示 Viber 联系方式。'
+                  )}
                 </div>
               </div>
             </label>
@@ -1447,68 +1580,83 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
               className="w-full h-10 text-xs font-semibold bg-amber-600 text-white rounded-md hover:bg-amber-700 disabled:opacity-50 transition-colors"
             >
               {savingBrand
-                ? 'Saving to Cloud...'
-                : lang === 'my'
-                  ? 'Branding, Viber နှင့် Paid Gate ကို Cloud သို့ သိမ်းဆည်းမည်'
-                  : 'Save Branding, Viber & Paid Gate to Cloud'}
+                ? pickLang(lang, 'Saving to Cloud...', 'သိမ်းနေသည်...', '正在保存到云端...')
+                : pickLang(
+                    lang,
+                    'Save Branding, Viber & Paid Gate to Cloud',
+                    'Branding, Viber နှင့် Paid Gate ကို Cloud သို့ သိမ်းဆည်းမည်',
+                    '保存品牌、Viber 与授权设置至云端'
+                  )}
             </button>
           </form>
         </section>
 
         {/* Right: Telegram Bot Status & License Generator with Device Limit */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Bot className="w-5 h-5 text-sky-600" />
+              <Bot className="w-5 h-5 text-sky-600 dark:text-sky-400" />
               <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  {lang === 'my'
-                    ? 'Telegram License Bot, သက်တမ်း နှင့် Device ကန့်သတ်ချက်'
-                    : 'Telegram Auto-License Bot & Device Limits'}
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  {pickLang(
+                    lang,
+                    'Telegram Auto-License Bot & Device Limits',
+                    'Telegram License Bot, သက်တမ်း နှင့် Device ကန့်သတ်ချက်',
+                    'Telegram 自动发卡机器人与设备限额'
+                  )}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  {lang === 'my'
-                    ? 'Telegram တွင် /gen30, /gen 30 2 CustomerName ဟုပို့၍ သက်တမ်း + Device Limit ပါသော Key နှင့် Link ထုတ်နိုင်ပါသည်။'
-                    : 'Use /gen30 or /gen <days> <devices> [note] in Telegram or generate keys directly below.'}
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {pickLang(
+                    lang,
+                    'Use /gen30 or /gen <days> <devices> [note] in Telegram or generate keys directly below.',
+                    'Telegram တွင် /gen30, /gen 30 2 CustomerName ဟုပို့၍ သက်တမ်း + Device Limit ပါသော Key နှင့် Link ထုတ်နိုင်ပါသည်။',
+                    '在 Telegram 发送 /gen30 或 /gen <天数> <设备数> [备注]，或直接在下方生成密钥。'
+                  )}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={loadBotStatus}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              Refresh
+              {pickLang(lang, 'Refresh', 'Refresh', '刷新')}
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
-              <div className="text-slate-500">TELEGRAM_BOT_TOKEN</div>
+            <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+              <div className="text-slate-500 dark:text-slate-400">TELEGRAM_BOT_TOKEN</div>
               <div
                 className={`font-semibold mt-1 ${
-                  botStatus?.telegramBotConfigured ? 'text-emerald-700' : 'text-amber-700'
+                  botStatus?.telegramBotConfigured
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
                 }`}
               >
                 {botStatus?.telegramBotConfigured ? 'Configured' : 'Set in AI Studio Secrets'}
               </div>
             </div>
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
-              <div className="text-slate-500">TELEGRAM_ADMIN_CHAT_ID</div>
+            <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+              <div className="text-slate-500 dark:text-slate-400">TELEGRAM_ADMIN_CHAT_ID</div>
               <div
                 className={`font-semibold mt-1 ${
-                  botStatus?.telegramAdminConfigured ? 'text-emerald-700' : 'text-amber-700'
+                  botStatus?.telegramAdminConfigured
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
                 }`}
               >
                 {botStatus?.telegramAdminConfigured ? 'Authorized' : 'Set in AI Studio Secrets'}
               </div>
             </div>
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
-              <div className="text-slate-500">LICENSE_SECRET</div>
+            <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+              <div className="text-slate-500 dark:text-slate-400">LICENSE_SECRET</div>
               <div
                 className={`font-semibold mt-1 ${
-                  botStatus?.licenseSecretConfigured ? 'text-emerald-700' : 'text-amber-700'
+                  botStatus?.licenseSecretConfigured
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
                 }`}
               >
                 {botStatus?.licenseSecretConfigured ? 'Persistent Secret Set' : 'Set in Secrets'}
@@ -1521,31 +1669,48 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
               <div
                 className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-xs ${
                   botStatus.transportMode === 'broken_webhook'
-                    ? 'bg-red-50 border-red-200'
+                    ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800'
                     : botStatus.transportMode === 'polling'
-                      ? 'bg-emerald-50 border-emerald-200'
-                      : 'bg-sky-50 border-sky-200'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800'
                 }`}
               >
                 <div className="space-y-0.5 min-w-0 flex-1">
-                  <div className="font-semibold text-slate-900">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {botStatus.transportMode === 'broken_webhook'
-                      ? lang === 'my'
-                        ? 'Webhook ပိတ်နေပါသည် — Live Polling ပြန်ဖွင့်ရန် လိုအပ်ပါသည်'
-                        : 'Broken Preview Webhook Detected — Switch to Live Polling'
+                      ? pickLang(
+                          lang,
+                          'Broken Preview Webhook Detected — Switch to Live Polling',
+                          'Webhook ပိတ်နေပါသည် — Live Polling ပြန်ဖွင့်ရန် လိုအပ်ပါသည်',
+                          '检测到失效的 Webhook — 请切换至实时轮询模式'
+                        )
                       : botStatus.transportMode === 'webhook'
-                        ? lang === 'my'
-                          ? 'Bot Mode: Webhook Active (24/7)'
-                          : 'Bot Mode: Webhook Active'
-                        : lang === 'my'
-                          ? 'Bot Mode: Live Polling Active (Telegram Bot အသင့်ဖြစ်နေပါပြီ)'
-                          : 'Bot Mode: Live Polling Active (Ready)'}
+                        ? pickLang(
+                            lang,
+                            'Bot Mode: Webhook Active (24/7)',
+                            'Bot Mode: Webhook Active (24/7)',
+                            '机器人模式：Webhook 24/7 运行中'
+                          )
+                        : pickLang(
+                            lang,
+                            'Bot Mode: Live Polling Active (Ready)',
+                            'Bot Mode: Live Polling Active (Telegram Bot အသင့်ဖြစ်နေပါပြီ)',
+                            '机器人模式：实时轮询运行中（就绪）'
+                          )}
                   </div>
-                  <div className="text-[11px] text-slate-600 break-all">
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 break-all">
                     {botStatus.activeWebhookUrl
                       ? `Webhook: ${botStatus.activeWebhookUrl}`
                       : `Preview URL: ${botStatus.webhookUrl || 'N/A'}`}
                     {botStatus.telegramLastError ? ` · Error: ${botStatus.telegramLastError}` : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {pickLang(
+                      lang,
+                      'Tip: For 24/7 offline Bot responses with your Customer Link, Deploy App to Cloud Run and click Register Telegram Webhook once.',
+                      'မှတ်ချက် — Admin Offline ချိန် ၂၄ နာရီလုံး Link ပါအောင် AI Studio မှ Deploy App လုပ်ပြီး Cloud URL တွင် "Register Telegram Webhook" ကို ၁ ကြိမ်နှိပ်ထားပါ။',
+                      '提示：如需管理员离线时全天候响应并附带客户链接，请在部署至 Cloud Run 后点击一次“注册 Telegram Webhook”。'
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1554,7 +1719,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     onClick={handleEnablePolling}
                     className="px-3 py-1.5 font-medium bg-emerald-700 text-white rounded-md hover:bg-emerald-800 whitespace-nowrap"
                   >
-                    {lang === 'my' ? 'Live Polling ဖွင့်မည်' : 'Use Live Polling'}
+                    {pickLang(lang, 'Use Live Polling', 'Live Polling ဖွင့်မည်', '启用实时轮询')}
                   </button>
                   {!botStatus.webhookUrl?.includes('ais-dev-') && (
                     <button
@@ -1578,68 +1743,77 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     ? `https://t.me/${resolvedUsername}?start=gen_${botStatus.botInviteToken}`
                     : '');
                 return (
-                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5 text-xs">
+                  <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                        <Users className="w-4 h-4 text-sky-600" />
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
+                        <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                         <span>
-                          {lang === 'my'
-                            ? 'ကြိုက်တဲ့ Telegram Account မှ /gen လုပ်နိုင်မည့် Bot Link'
-                            : 'Multi-Account Telegram Bot Generator Link'}
+                          {pickLang(
+                            lang,
+                            'Multi-Account Telegram Bot Generator Link',
+                            'ကြိုက်တဲ့ Telegram Account မှ /gen လုပ်နိုင်မည့် Bot Link',
+                            '多账号 Telegram 机器人发卡邀请链接'
+                          )}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleUpdateBotAccess({ rotateInvite: true })}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-300 bg-white rounded hover:bg-slate-100"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        {lang === 'my' ? 'Link အသစ်ပြောင်း' : 'Rotate Link'}
+                        {pickLang(lang, 'Rotate Link', 'Link အသစ်ပြောင်း', '重置链接')}
                       </button>
                     </div>
 
-                    <p className="text-[11px] text-slate-600">
-                      {lang === 'my'
-                        ? 'အောက်ပါ Bot Link ကို ကြိုက်တဲ့ Telegram Account မှ နှိပ်ဖွင့်ပြီး Start နှိပ်လိုက်တာနဲ့ 30-Day / 90-Day / Lifetime Key များ တိုက်ရိုက်ထုတ်ယူနိုင်ပါမည်။'
-                        : 'Open this Bot Link from any Telegram account and tap Start to unlock one-tap license key generation on that account.'}
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      {pickLang(
+                        lang,
+                        'Open this Bot Link from any Telegram account and tap Start to unlock one-tap license key generation on that account.',
+                        'အောက်ပါ Bot Link ကို ကြိုက်တဲ့ Telegram Account မှ နှိပ်ဖွင့်ပြီး Start နှိပ်လိုက်တာနဲ့ 30-Day / 90-Day / Lifetime Key များ တိုက်ရိုက်ထုတ်ယူနိုင်ပါမည်။',
+                        '使用任意 Telegram 账号打开此链接并点击 Start，即可解锁一键生成 30 天 / 90 天 / 永久密钥权限。'
+                      )}
                     </p>
 
                     {computedInviteLink ? (
-                      <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-md p-2">
-                        <code className="font-mono text-[11px] text-slate-800 break-all flex-1">
+                      <div className="flex flex-wrap items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md p-2">
+                        <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200 break-all flex-1">
                           {computedInviteLink}
                         </code>
                         <button
                           type="button"
                           onClick={() => copyText(computedInviteLink, 'bot-invite-link')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 shrink-0"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded hover:bg-slate-800 dark:hover:bg-amber-400 shrink-0"
                         >
                           {copiedId === 'bot-invite-link' ? (
                             <Check className="w-3 h-3" />
                           ) : (
                             <Copy className="w-3 h-3" />
                           )}
-                          {lang === 'my' ? 'Bot Link ကူးရန်' : 'Copy Bot Link'}
+                          {pickLang(lang, 'Copy Bot Link', 'Bot Link ကူးရန်', '复制机器人链接')}
                         </button>
                         <a
                           href={computedInviteLink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-300 rounded text-slate-800 hover:bg-slate-50 shrink-0"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
                         >
                           <ExternalLink className="w-3 h-3" />
-                          Open
+                          {pickLang(lang, 'Open', 'Open', '打开')}
                         </a>
                       </div>
                     ) : (
-                      <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
-                        {lang === 'my'
-                          ? 'Telegram Bot Username ကို ဘယ်ဘက်တွင် ထည့်သိမ်းပါ (သို့) Telegram Admin Chat တွင် /botlink ဟုရိုက်ပို့၍ Link ယူနိုင်ပါသည်။'
-                          : 'Set Telegram Bot Username on the left or send /botlink in your Admin Telegram chat.'}
+                      <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded p-2">
+                        {pickLang(
+                          lang,
+                          'Set Telegram Bot Username on the left or send /botlink in your Admin Telegram chat.',
+                          'Telegram Bot Username ကို ဘယ်ဘက်တွင် ထည့်သိမ်းပါ (သို့) Telegram Admin Chat တွင် /botlink ဟုရိုက်ပို့၍ Link ယူနိုင်ပါသည်။',
+                          '请在左侧填写并保存 Telegram Bot 用户名，或在管理员聊天中发送 /botlink 获取链接。'
+                        )}
                       </div>
                     )}
 
-                    <label className="flex items-start gap-2.5 p-2.5 rounded border border-slate-200 bg-white cursor-pointer">
+                    <label className="flex items-start gap-2.5 p-2.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={Boolean(botStatus.openBotLinkGenMode)}
@@ -1649,31 +1823,40 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         className="mt-0.5"
                       />
                       <div className="text-[11px]">
-                        <div className="font-semibold text-slate-900">
-                          {lang === 'my'
-                            ? 'Open Bot Mode: Invite Parameter မပါဘဲ ရိုးရိုး Bot Link မှပါ မည်သည့် Account မဆို Key ထုတ်ခွင့်ပြုမည်'
-                            : 'Open Bot Mode: Allow any Telegram account opening the plain Bot Link to generate keys'}
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {pickLang(
+                            lang,
+                            'Open Bot Mode: Allow any Telegram account opening the plain Bot Link to generate keys',
+                            'Open Bot Mode: Invite Parameter မပါဘဲ ရိုးရိုး Bot Link မှပါ မည်သည့် Account မဆို Key ထုတ်ခွင့်ပြုမည်',
+                            '开放机器人模式：允许任何打开普通机器人链接的账号生成密钥'
+                          )}
                         </div>
-                        <div className="text-slate-500 mt-0.5">
-                          {lang === 'my'
-                            ? 'ပိတ်ထားပါက အပေါ်က Bot Link မှ ဝင်ထားသော Account များနှင့် Admin သာ Key ထုတ်နိုင်ပါမည် (ပိုမိုလုံခြုံပါသည်)။'
-                            : 'Recommended OFF so only Admin and accounts opened via your Bot Invite Link above can generate keys.'}
+                        <div className="text-slate-500 dark:text-slate-400 mt-0.5">
+                          {pickLang(
+                            lang,
+                            'Recommended OFF so only Admin and accounts opened via your Bot Invite Link above can generate keys.',
+                            'ပိတ်ထားပါက အပေါ်က Bot Link မှ ဝင်ထားသော Account များနှင့် Admin သာ Key ထုတ်နိုင်ပါမည် (ပိုမိုလုံခြုံပါသည်)။',
+                            '建议关闭，仅限管理员及通过上方邀请链接授权的账号生成密钥。'
+                          )}
                         </div>
                       </div>
                     </label>
 
                     {(botStatus.authorizedBotChats?.length || 0) > 0 && (
                       <div className="space-y-1 pt-1">
-                        <div className="text-[11px] font-semibold text-slate-700">
-                          {lang === 'my'
-                            ? `Bot Link မှ ခွင့်ပြုထားပြီးသော Account များ (${botStatus.authorizedBotChats?.length})`
-                            : `Authorized Bot Accounts (${botStatus.authorizedBotChats?.length})`}
+                        <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          {pickLang(
+                            lang,
+                            `Authorized Bot Accounts (${botStatus.authorizedBotChats?.length})`,
+                            `Bot Link မှ ခွင့်ပြုထားပြီးသော Account များ (${botStatus.authorizedBotChats?.length})`,
+                            `已授权机器人账号 (${botStatus.authorizedBotChats?.length})`
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {botStatus.authorizedBotChats?.map((acc) => (
                             <span
                               key={acc.chatId}
-                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-700"
+                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200"
                             >
                               <span>{acc.displayName}</span>
                               <button
@@ -1682,7 +1865,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                                   handleUpdateBotAccess({ removeChatId: acc.chatId })
                                 }
                                 title="Remove access"
-                                className="text-red-600 hover:text-red-800 font-bold"
+                                className="text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 font-bold"
                               >
                                 ×
                               </button>
@@ -1701,24 +1884,33 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           <div
             className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
               publicKeySynced && (isStaticHostOnly || serverKeysSyncedCount === serverKeysCount)
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-200 text-amber-950'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-200'
             }`}
           >
             <div className="space-y-0.5">
               <div className="font-semibold">
-                {lang === 'my'
-                  ? `GitHub Pages Offline Verification: ${publicKeySynced ? 'Synced & Ready' : 'Not Synced Yet'}`
-                  : `GitHub Pages Cloud Verification: ${publicKeySynced ? 'Synced & Ready' : 'Sync Required'}`}
+                {pickLang(
+                  lang,
+                  `GitHub Pages Cloud Verification: ${publicKeySynced ? 'Synced & Ready' : 'Sync Required'}`,
+                  `GitHub Pages Offline Verification: ${publicKeySynced ? 'Synced & Ready' : 'Not Synced Yet'}`,
+                  `GitHub Pages 云端验证：${publicKeySynced ? '已同步就绪' : '需要同步'}`
+                )}
               </div>
               <div className="text-[11px] opacity-90">
                 {isStaticHostOnly
-                  ? lang === 'my'
-                    ? `Cloud License စာရင်း (${cloudLicenses.length} ခု) အသင့်ဖြစ်နေပါသည်။ GitHub Page မှ Key အသစ်တိုက်ရိုက်ထုတ်နိုင်ပါသည်။ Telegram Bot Key များ Sync ရန် AI Studio App ကို တစ်ကြိမ်ဖွင့်ပေးပါ။`
-                    : `${cloudLicenses.length} key(s) synced in Cloud Firestore. You can generate Cloud keys directly below, or open AI Studio once to sync Telegram Bot keys.`
-                  : lang === 'my'
-                    ? `Telegram / Server Key (${serverKeysSyncedCount}/${serverKeysCount} ခု) ကို Cloud Firestore သို့ Sync လုပ်ထားပါသည်။`
-                    : `Telegram / Server keys synced to Cloud Firestore: ${serverKeysSyncedCount}/${serverKeysCount}`}
+                  ? pickLang(
+                      lang,
+                      `${cloudLicenses.length} key(s) synced in Cloud Firestore. You can generate Cloud keys directly below, or open AI Studio once to sync Telegram Bot keys.`,
+                      `Cloud License စာရင်း (${cloudLicenses.length} ခု) အသင့်ဖြစ်နေပါသည်။ GitHub Page မှ Key အသစ်တိုက်ရိုက်ထုတ်နိုင်ပါသည်။ Telegram Bot Key များ Sync ရန် AI Studio App ကို တစ်ကြိမ်ဖွင့်ပေးပါ။`,
+                      `云端已同步 ${cloudLicenses.length} 个密钥。您可以直接在下方生成云端密钥，或在 AI Studio 中同步 Telegram 密钥。`
+                    )
+                  : pickLang(
+                      lang,
+                      `Telegram / Server keys synced to Cloud Firestore: ${serverKeysSyncedCount}/${serverKeysCount}`,
+                      `Telegram / Server Key (${serverKeysSyncedCount}/${serverKeysCount} ခု) ကို Cloud Firestore သို့ Sync လုပ်ထားပါသည်။`,
+                      `已同步至云端的服务器/机器人密钥：${serverKeysSyncedCount}/${serverKeysCount}`
+                    )}
               </div>
             </div>
             {!isStaticHostOnly && (
@@ -1726,42 +1918,43 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                 type="button"
                 disabled={syncingCloud}
                 onClick={handleManualCloudSync}
-                className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="px-3 py-1.5 text-xs font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 {syncingCloud
-                  ? 'Syncing...'
-                  : lang === 'my'
-                    ? 'Cloud သို့ Sync လုပ်မည်'
-                    : 'Sync to Cloud Now'}
+                  ? pickLang(lang, 'Syncing...', 'Sync လုပ်နေသည်...', '同步中...')
+                  : pickLang(lang, 'Sync to Cloud Now', 'Cloud သို့ Sync လုပ်မည်', '立即同步至云端')}
               </button>
             )}
           </div>
 
           {/* Direct Key Generator with Duration + Device Limit */}
-          <div className="pt-2 border-t border-slate-100 space-y-3">
-            <div className="text-xs font-semibold text-slate-900">
-              {lang === 'my'
-                ? 'Admin UI မှ License Key ထုတ်ရန် (သက်တမ်း + Device အရေအတွက်)'
-                : 'Generate License Key with Duration & Device Limit'}
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              {pickLang(
+                lang,
+                'Generate License Key with Duration & Device Limit',
+                'Admin UI မှ License Key ထုတ်ရန် (သက်တမ်း + Device အရေအတွက်)',
+                '生成授权密钥（自定义天数与设备数上限）'
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <label className="sm:col-span-3 space-y-1 text-[11px] text-slate-600">
-                <span>{lang === 'my' ? 'သက်တမ်း (ရက်)' : 'Days'}</span>
+              <label className="sm:col-span-3 space-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <span>{pickLang(lang, 'Days', 'သက်တမ်း (ရက်)', '有效天数')}</span>
                 <input
                   type="number"
                   min={1}
                   max={36500}
                   value={genDays}
                   onChange={(e) => setGenDays(Number(e.target.value) || 30)}
-                  className="w-full h-9 px-2.5 text-sm font-mono border border-slate-300 rounded-md"
+                  className="w-full h-9 px-2.5 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
-              <label className="sm:col-span-3 space-y-1 text-[11px] text-slate-600">
-                <span>{lang === 'my' ? 'Device ကန့်သတ်ချက်' : 'Max Devices'}</span>
+              <label className="sm:col-span-3 space-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <span>{pickLang(lang, 'Max Devices', 'Device ကန့်သတ်ချက်', '设备数上限')}</span>
                 <select
                   value={genDevices}
                   onChange={(e) => setGenDevices(Number(e.target.value))}
-                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-md bg-white"
+                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 >
                   <option value={1}>1 Device</option>
                   <option value={2}>2 Devices</option>
@@ -1770,14 +1963,14 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                   <option value={10}>10 Devices</option>
                 </select>
               </label>
-              <label className="sm:col-span-4 space-y-1 text-[11px] text-slate-600">
-                <span>{lang === 'my' ? 'ဝယ်ယူသူအမည် / Note' : 'Customer Note'}</span>
+              <label className="sm:col-span-4 space-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <span>{pickLang(lang, 'Customer Note', 'ဝယ်ယူသူအမည် / Note', '客户备注')}</span>
                 <input
                   type="text"
-                  placeholder="Customer name"
+                  placeholder={pickLang(lang, 'Customer name', 'ဝယ်ယူသူအမည်', '客户名称')}
                   value={genNote}
                   onChange={(e) => setGenNote(e.target.value)}
-                  className="w-full h-9 px-3 text-sm border border-slate-300 rounded-md"
+                  className="w-full h-9 px-3 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                 />
               </label>
               <div className="sm:col-span-2 flex items-end">
@@ -1785,10 +1978,10 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                   type="button"
                   disabled={generating}
                   onClick={() => handleGenerateKey(genDays, genDevices, genNote)}
-                  className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+                  className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 rounded-md hover:bg-slate-800 dark:hover:bg-amber-400 whitespace-nowrap"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
-                  Generate
+                  {pickLang(lang, 'Generate', 'Generate', '生成')}
                 </button>
               </div>
             </div>
@@ -1807,7 +2000,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                   type="button"
                   disabled={generating}
                   onClick={() => handleGenerateKey(preset.days, genDevices, genNote)}
-                  className="px-2.5 py-1 text-xs border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50"
+                  className="px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   + {preset.label} ({genDevices} Dev)
                 </button>
@@ -1815,21 +2008,21 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
             </div>
 
             {latestKey && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md space-y-2">
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <code className="font-mono text-xs font-semibold text-emerald-950 break-all">
+                  <code className="font-mono text-xs font-semibold text-emerald-950 dark:text-emerald-200 break-all">
                     {latestKey}
                   </code>
                   <button
                     type="button"
                     onClick={() => copyText(latestKey, 'latest')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white border border-emerald-300 rounded text-emerald-900 shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded text-emerald-900 dark:text-emerald-200 shrink-0"
                   >
                     {copiedId === 'latest' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy Key
                   </button>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-900 pt-1 border-t border-emerald-200/70">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-900 dark:text-emerald-200 pt-1 border-t border-emerald-200/70 dark:border-emerald-800/70">
                   <span className="truncate font-mono">
                     {activeCustomerUrl}/?key={latestKey}
                     {latestProof ? `&sig=${latestProof}` : ''}
@@ -1842,7 +2035,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         'latest-link'
                       )
                     }
-                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-emerald-300 rounded text-emerald-900 shrink-0"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded text-emerald-900 dark:text-emerald-200 shrink-0"
                   >
                     {copiedId === 'latest-link' ? 'Copied' : 'Copy 1-Click Link'}
                   </button>
@@ -1852,14 +2045,19 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
           </div>
 
           {/* License Ledger Table */}
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 text-xs font-semibold text-slate-700">
-              Issued Licenses & Bound Devices ({mergedKeys.length})
+          <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+            <div className="bg-slate-50 dark:bg-slate-800/70 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {pickLang(
+                lang,
+                `Issued Licenses & Bound Devices (${mergedKeys.length})`,
+                `Issued Licenses & Bound Devices (${mergedKeys.length})`,
+                `已发行授权与绑定设备列表 (${mergedKeys.length})`
+              )}
             </div>
-            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 text-xs">
+            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {mergedKeys.length === 0 ? (
-                <div className="p-4 text-center text-slate-500">
-                  No licenses generated yet.
+                <div className="p-4 text-center text-slate-500 dark:text-slate-400">
+                  {pickLang(lang, 'No licenses generated yet.', 'License Key မထုတ်ရသေးပါ။', '暂无已生成的授权密钥。')}
                 </div>
               ) : (
                 mergedKeys.map((lic) => (
@@ -1868,10 +2066,10 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                     className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div className="min-w-0 space-y-1">
-                      <div className="font-mono font-semibold text-slate-900 truncate">
+                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {lic.keyCode || `ID: ${lic.keyId}`} · {lic.planName}
                       </div>
-                      <div className="text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <div className="text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span>{lic.status.toUpperCase()}</span>
                         <span>·</span>
                         <span>Exp {lic.expiresAtIso.slice(0, 10)}</span>
@@ -1882,7 +2080,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                           lang={lang}
                         />
                         <span>·</span>
-                        <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                        <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
                           <Laptop className="w-3 h-3" />
                           {lic.boundDevices.length}/{lic.maxDevices} devices
                         </span>
@@ -1895,19 +2093,19 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                       </div>
                       {lic.boundDevices.length > 0 ? (
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <span className="text-[11px] font-medium text-slate-600">
-                            {lang === 'my' ? 'ယူသုံးထားသော Device:' : 'Bound Devices:'}
+                          <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            {pickLang(lang, 'Bound Devices:', 'ယူသုံးထားသော Device:', '已绑定设备：')}
                           </span>
                           {lic.boundDevices.map((d) => (
                             <span
                               key={d.deviceId}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-[11px] text-slate-700"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-200"
                               title={`Device ID: ${d.deviceId}`}
                             >
-                              <Laptop className="w-3 h-3 text-slate-500 shrink-0" />
+                              <Laptop className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
                               <span className="font-medium">{d.deviceLabel}</span>
                               {d.boundAtIso ? (
-                                <span className="text-slate-400 font-mono">
+                                <span className="text-slate-400 dark:text-slate-500 font-mono">
                                   ({d.boundAtIso.slice(0, 10)})
                                 </span>
                               ) : null}
@@ -1915,10 +2113,13 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                           ))}
                         </div>
                       ) : (
-                        <div className="text-[11px] text-slate-400">
-                          {lang === 'my'
-                            ? 'ယူသုံးထားသော Device မရှိသေးပါ (0 device)'
-                            : 'No device bound yet'}
+                        <div className="text-[11px] text-slate-400 dark:text-slate-500">
+                          {pickLang(
+                            lang,
+                            'No device bound yet',
+                            'ယူသုံးထားသော Device မရှိသေးပါ (0 device)',
+                            '暂未绑定任何设备'
+                          )}
                         </div>
                       )}
                     </div>
@@ -1927,11 +2128,11 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => copyText(lic.keyCode!, lic.keyId)}
-                          className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
+                          className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
                           title="Copy Key"
                         >
                           {copiedId === lic.keyId ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-700" />
+                            <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
@@ -1941,7 +2142,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => handleResetDevices(lic.keyId)}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800"
                           title="Reset Bound Devices"
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -1952,7 +2153,7 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRevoke(lic.keyId)}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900 rounded hover:bg-red-50 dark:hover:bg-red-950/50"
                         >
                           <ShieldOff className="w-3 h-3" />
                           Revoke

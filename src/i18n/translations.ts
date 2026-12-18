@@ -4,6 +4,9 @@ export const copy = {
   en: {
     brand: 'Unique Solar Design',
     navSizing: 'String Sizing',
+    navLoadCalc: 'Load Calculator',
+    navGroundMount: 'Mounting System (Ground Mount)',
+    navRoofMount: 'Roof Mount',
     navPanels: 'Solar Panels',
     navInverters: 'Inverters',
     exportReport: 'Export Sizing CSV',
@@ -47,6 +50,9 @@ export const copy = {
   my: {
     brand: 'Unique Solar Design',
     navSizing: 'String Sizing',
+    navLoadCalc: 'Load Calculator',
+    navGroundMount: 'Mounting System (Ground Mount)',
+    navRoofMount: 'Roof Mount',
     navPanels: 'Solar ချပ်များ',
     navInverters: 'Inverter များ',
     exportReport: 'Sizing CSV ထုတ်ယူရန်',
@@ -87,8 +93,61 @@ export const copy = {
     addEntry: 'အသစ်ထည့်ရန်',
     resetDefaults: 'မူလအတိုင်းပြန်ထားရန်',
   },
+  zh: {
+    brand: 'Unique Solar Design',
+    navSizing: '组串设计',
+    navLoadCalc: '负载计算器',
+    navGroundMount: '地面支架系统 (Ground Mount)',
+    navRoofMount: '屋顶支架系统 (Roof Mount)',
+    navPanels: '光伏组件',
+    navInverters: '逆变器',
+    exportReport: '导出设计 CSV',
+    heroTitle: '光伏组串设计与 MPPT 匹配计算',
+    equipmentTitle: '1. 设备选型',
+    selectPanel: '光伏组件（品牌与型号）',
+    selectPanelBrand: '组件品牌',
+    selectPanelModel: '组件型号',
+    selectInverter: '逆变器（品牌与型号）',
+    selectInverterBrand: '逆变器品牌',
+    selectInverterModel: '逆变器型号',
+    allBrands: '全部品牌',
+    managePanels: '组件目录',
+    manageInverters: '逆变器目录',
+    autoFillOptimal: '自动填充安全 MPPT',
+    clearMppts: '重置通道',
+    safeRangeTitle: '2. 安全串联数量范围',
+    minSeriesLabel: '最少串联 / 组串',
+    optimalSeriesLabel: '最佳推荐 / 组串',
+    maxMpptLabel: 'MPPT 窗口上限',
+    maxVocLabel: '绝对上限 (Voc)',
+    mpptBuilderTitle: '3. 各 MPPT 组串分配',
+    totalPanelsOnInv: '单台逆变器总组件数',
+    totalDcPower: 'PV 直流总功率',
+    dcAcRatio: '容配比 (DC / AC)',
+    maxCapacityHint: '安全最大容量',
+    statusSafe: '安全',
+    statusWarning: '警告',
+    statusDanger: '危险',
+    statusUnused: '未启用',
+    strings: '组串数',
+    panelsPerString: '每串组件数',
+    coldVoc: '低温 Voc',
+    hotVmp: '高温 Vmp',
+    stcVmp: 'STC Vmp',
+    impIsc: 'Imp / Isc',
+    importCsv: '导入 CSV',
+    addEntry: '新增条目',
+    resetDefaults: '恢复默认',
+  },
 } as const;
 
 export function t(lang: Language) {
   return copy[lang];
 }
+
+export function pickLang<T>(lang: Language, en: T, my: T, zh: T): T {
+  if (lang === 'my') return my;
+  if (lang === 'zh') return zh;
+  return en;
+}
+

@@ -147,6 +147,7 @@ export function evaluateMpptChannel(
       level: 'danger',
       messageEn: `Cold Voc (${vocColdV.toFixed(1)}V) exceeds safe limit (${effectiveMaxDcVoltageV.toFixed(0)}V). Reduce panels in series.`,
       messageMy: `အေးချိန် Voc (${vocColdV.toFixed(1)}V) သည် Inverter ခံနိုင်ရည် (${effectiveMaxDcVoltageV.toFixed(0)}V) ထက် ကျော်နေပါသည်။ Solar ချပ်ရေ လျှော့ပါ။`,
+      messageZh: `低温 Voc (${vocColdV.toFixed(1)}V) 超过逆变器安全上限 (${effectiveMaxDcVoltageV.toFixed(0)}V)，请减少串联组件数量。`,
     });
   }
 
@@ -156,15 +157,7 @@ export function evaluateMpptChannel(
       level: 'danger',
       messageEn: `Short-circuit current Isc (${totalIscA.toFixed(1)}A) exceeds MPPT ${mpptIndex} limit (${maxIscLimitA}A).`,
       messageMy: `Isc လျှပ်စီး (${totalIscA.toFixed(1)}A) သည် MPPT ${mpptIndex} ခံနိုင်ရည် (${maxIscLimitA}A) ထက် ကျော်နေပါသည်။`,
-    });
-  }
-
-  if (vocStcV < inverter.startVoltageV) {
-    issues.push({
-      code: 'BELOW_START_VOLTAGE',
-      level: 'danger',
-      messageEn: `String Voc (${vocStcV.toFixed(1)}V) is below inverter startup (${inverter.startVoltageV}V).`,
-      messageMy: `String Voc (${vocStcV.toFixed(1)}V) သည် Inverter စတင်နှိုးသည့် (${inverter.startVoltageV}V) အောက် ရောက်နေပါသည်။`,
+      messageZh: `短路电流 Isc (${totalIscA.toFixed(1)}A) 超过 MPPT ${mpptIndex} 上限 (${maxIscLimitA}A)。`,
     });
   }
 
@@ -174,6 +167,7 @@ export function evaluateMpptChannel(
       level: 'warning',
       messageEn: `Hot-weather Vmp (${vmpHotV.toFixed(1)}V) drops below MPPT Min (${inverter.mpptMinV}V). Add more panels.`,
       messageMy: `အပူချိန်မြင့်ချိန် Vmp (${vmpHotV.toFixed(1)}V) သည် MPPT Min (${inverter.mpptMinV}V) အောက် ကျဆင်းနိုင်ပါသည်။`,
+      messageZh: `高温工作电压 Vmp (${vmpHotV.toFixed(1)}V) 低于 MPPT 最低电压 (${inverter.mpptMinV}V)，请增加组件数量。`,
     });
   }
 
@@ -183,6 +177,7 @@ export function evaluateMpptChannel(
       level: 'warning',
       messageEn: `Cold Vmp (${vmpColdV.toFixed(1)}V) rises above MPPT Max (${inverter.mpptMaxV}V); tracking efficiency drops.`,
       messageMy: `အေးချိန် Vmp (${vmpColdV.toFixed(1)}V) သည် MPPT Max (${inverter.mpptMaxV}V) ထက် မြင့်နေ၍ စွမ်းဆောင်ရည် လျော့နိုင်ပါသည်။`,
+      messageZh: `低温工作电压 Vmp (${vmpColdV.toFixed(1)}V) 高于 MPPT 最高电压 (${inverter.mpptMaxV}V)，追踪效率将下降。`,
     });
   }
 
@@ -192,6 +187,7 @@ export function evaluateMpptChannel(
       level: 'warning',
       messageEn: `Operating Imp (${totalImpA.toFixed(1)}A) exceeds MPPT ${mpptIndex} max usable (${maxImpLimitA}A); current clipping will occur.`,
       messageMy: `Imp (${totalImpA.toFixed(1)}A) သည် MPPT ${mpptIndex} လက်ခံနိုင်သည့် (${maxImpLimitA}A) ထက် များနေ၍ Amp ကန့်သတ်ခံရပါမည်။`,
+      messageZh: `工作电流 Imp (${totalImpA.toFixed(1)}A) 超过 MPPT ${mpptIndex} 最大可用电流 (${maxImpLimitA}A)，将发生限流削峰。`,
     });
   }
 
@@ -204,11 +200,16 @@ export function evaluateMpptChannel(
       .map((n, idx) => (n > 0 ? `${idx + 1}S: ${n}ချပ်` : null))
       .filter(Boolean)
       .join('၊ ');
+    const descZh = stringPanels
+      .map((n, idx) => (n > 0 ? `${idx + 1}S: ${n}块` : null))
+      .filter(Boolean)
+      .join('，');
     issues.push({
       code: 'STRING_MISMATCH',
       level: 'warning',
       messageEn: `Parallel strings on MPPT ${mpptIndex} have unequal panel counts (${descEn}); string voltage mismatch causes efficiency loss.`,
       messageMy: `MPPT ${mpptIndex} ရှိ String များ (${descMy}) အချပ်ရေ မတူညီသဖြင့် ဗို့အားကွာဟပြီး Watt အနည်းငယ် လျော့နိုင်ပါသည်။`,
+      messageZh: `MPPT ${mpptIndex} 并联组串组件数量不一致 (${descZh})；组串电压不匹配会导致功率损失。`,
     });
   }
 
@@ -225,6 +226,7 @@ export function evaluateMpptChannel(
       level: 'safe',
       messageEn: 'Within safe Voc, MPPT window, and current limits.',
       messageMy: 'Voc, MPPT ဗို့အား နှင့် Amp အားလုံး စိတ်ချရသော အကန့်အသတ်အတွင်း ရှိပါသည်။',
+      messageZh: 'Voc、MPPT 电压窗口及电流均在安全范围内。',
     });
   }
 
@@ -285,7 +287,7 @@ export function calculateStringSizing(
 
   const minPanelsByMppt = Math.max(1, Math.ceil(inverter.mpptMinV / panelVmpHotV));
   const minPanelsByStart = Math.max(1, Math.ceil(inverter.startVoltageV / panelVocHotV));
-  const recommendedMinPanels = Math.max(minPanelsByMppt, minPanelsByStart);
+  const recommendedMinPanels = minPanelsByMppt;
 
   const maxPanelsByVoc = Math.max(0, Math.floor(effectiveMaxDcVoltageV / panelVocColdV));
   const maxPanelsByMppt = Math.max(0, Math.floor(inverter.mpptMaxV / panelVmpColdV));
@@ -387,7 +389,6 @@ export function buildAutoMpptConfigs(
 
   const minP = Math.max(
     Math.ceil(inverter.mpptMinV / panelVmpHotV),
-    Math.ceil(inverter.startVoltageV / panelVocHotV),
     1
   );
   const maxVocP = Math.max(1, Math.floor(effectiveMaxDc / panelVocColdV));
