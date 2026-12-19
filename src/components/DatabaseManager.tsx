@@ -691,7 +691,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                         {inv.manufacturer} {inv.model}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
-                        {inv.phase} · Start {inv.startVoltageV}V
+                        {inv.phase} · Rated PV Voltage {inv.startVoltageV}V
                         {isSelected ? (
                           <>
                             {' '}
@@ -922,7 +922,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                             {inv.manufacturer} {inv.model}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {inv.phase} · Start {inv.startVoltageV}V
+                            {inv.phase} · Rated PV Voltage {inv.startVoltageV}V
                             {isSelected ? (
                               <>
                                 {' '}
@@ -1303,7 +1303,7 @@ export const DatabaseManager: React.FC<DatabaseManagerProps> = (props) => {
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-medium text-slate-700 dark:text-slate-300">Start Voltage (V)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">Rated PV Voltage (V)</span>
                 <input
                   type="number"
                   step="any"

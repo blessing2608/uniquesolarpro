@@ -278,7 +278,7 @@ export function parseInvertersCsv(csvText: string): {
   const idxAcKw = colIndex(['ac_power_kw', 'ac_kw', 'rated_power_kw', 'power_kw']);
   const idxMaxDcW = colIndex(['max_dc_power_w', 'max_pv_power_w', 'max_dc_w']);
   const idxMaxDcV = colIndex(['max_dc_voltage_v', 'max_input_voltage_v', 'max_voc_v', 'vmax_v']);
-  const idxStartV = colIndex(['start_voltage_v', 'vstart_v', 'startup_v']);
+  const idxStartV = colIndex(['start_voltage_v', 'rated_pv_voltage_v', 'rated_pv_voltage', 'vstart_v', 'startup_v']);
   const idxMpptMin = colIndex(['mppt_min_v', 'mppt_voltage_min_v', 'vmin_mppt']);
   const idxMpptMax = colIndex(['mppt_max_v', 'mppt_voltage_max_v', 'vmax_mppt']);
   const idxNominalDc = colIndex(['nominal_dc_voltage_v', 'nominal_v', 'vnom_v']);

@@ -643,7 +643,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                   </div>
                 </div>
                 <div className="py-1.5 border-b border-slate-100 dark:border-slate-800">
-                  <div className="text-slate-500 dark:text-slate-400">Start V</div>
+                  <div className="text-slate-500 dark:text-slate-400">Rated PV Voltage</div>
                   <div className="font-mono font-medium text-slate-900 dark:text-slate-100">
                     {selectedInverter.startVoltageV}V
                   </div>
