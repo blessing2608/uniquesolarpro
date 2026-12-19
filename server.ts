@@ -36,10 +36,16 @@ if (firebaseProjectId && getApps().length === 0) {
 const ADMIN_EMAIL = 'solartechse3@gmail.com';
 const PORT = 3000;
 
+let persistedFallbackSecret = '';
 const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 function getLicenseSecret(): string {
   const configured = process.env.LICENSE_SECRET?.trim();
-  return configured && configured.length >= 8 ? configured : RUNTIME_FALLBACK_SECRET;
+  if (configured && configured.length >= 8) return configured;
+  if (persistedFallbackSecret && persistedFallbackSecret.length >= 32) {
+    return persistedFallbackSecret;
+  }
+  persistedFallbackSecret = RUNTIME_FALLBACK_SECRET;
+  return persistedFallbackSecret;
 }
 
 interface BoundDevice {
@@ -92,6 +98,9 @@ function loadLedger(): void {
       const parsed = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf-8'));
       if (typeof parsed.publicAppUrl === 'string') {
         configuredPublicUrl = parsed.publicAppUrl;
+      }
+      if (typeof parsed.fallbackSecret === 'string' && parsed.fallbackSecret.length >= 32) {
+        persistedFallbackSecret = parsed.fallbackSecret;
       }
       if (typeof parsed.botInviteToken === 'string' && /^[a-f0-9]{16,64}$/i.test(parsed.botInviteToken)) {
         botInviteToken = parsed.botInviteToken;
@@ -166,6 +175,7 @@ function saveLedger(): void {
       JSON.stringify(
         {
           publicAppUrl: configuredPublicUrl,
+          fallbackSecret: process.env.LICENSE_SECRET?.trim() ? undefined : persistedFallbackSecret || undefined,
           botInviteToken,
           openBotLinkGenMode,
           authorizedBotChats: Array.from(authorizedBotChats.values()),
@@ -407,7 +417,7 @@ function verifyAndBindLicenseKey(
   expiresAtIso?: string;
   error?: string;
 } {
-  const cleaned = rawKey.trim().toUpperCase();
+  const cleaned = stripProofFromRawKey(rawKey);
   const parts = cleaned.split('-');
 
   let planCode = '';
@@ -804,8 +814,24 @@ interface TelegramUpdate {
   };
 }
 
+function stripProofFromRawKey(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('://') || /[?&]key=/i.test(trimmed)) {
+    try {
+      const parsedUrl = new URL(trimmed.includes('://') ? trimmed : `https://example.com/${trimmed.replace(/^\//, '')}`);
+      const urlKey = parsedUrl.searchParams.get('key');
+      if (urlKey) return urlKey.trim().split(/[. ~|]/)[0].toUpperCase();
+    } catch {
+      const match = trimmed.match(/[?&]key=([^&#\s]+)/i);
+      if (match?.[1]) return decodeURIComponent(match[1]).trim().split(/[. ~|]/)[0].toUpperCase();
+    }
+  }
+  return trimmed.split(/[. ~|]/)[0].trim().toUpperCase();
+}
+
 function extractKeyIdFromArg(rawArg: string): string {
-  const target = rawArg.trim().toUpperCase();
+  const target = stripProofFromRawKey(rawArg);
   const parts = target.split('-');
   if (parts.length === 5 && parts[0] === 'USD') return parts[3];
   if (parts.length === 6 && parts[0] === 'USD') return parts[4];
@@ -833,16 +859,35 @@ const BOT_QUICK_KEYBOARD = {
   ],
 };
 
+function getDirectActivateUrl(entry: GeneratedLicenseEntry, resolvedAppUrl?: string): string {
+  const appUrl = (resolvedAppUrl ?? getCustomerAppUrl()).trim().replace(/\/+$/, '');
+  if (!appUrl) return '';
+  const proofParam = entry.proof ? `&sig=${encodeURIComponent(entry.proof)}` : '';
+  return `${appUrl}/?key=${encodeURIComponent(entry.keyCode)}${proofParam}`;
+}
+
+function buildKeyReplyKeyboard(entry: GeneratedLicenseEntry, resolvedAppUrl?: string): Record<string, unknown> {
+  const directActivateUrl = getDirectActivateUrl(entry, resolvedAppUrl);
+  const rows = [];
+  if (directActivateUrl && directActivateUrl.startsWith('https://') && !isPreviewAppUrl(directActivateUrl)) {
+    rows.push([{ text: '1-Click Activate (Open App)', url: directActivateUrl }]);
+  }
+  rows.push(...BOT_QUICK_KEYBOARD.inline_keyboard);
+  return { inline_keyboard: rows };
+}
+
 function formatGeneratedKeyMessage(entry: GeneratedLicenseEntry, resolvedAppUrl?: string): string {
   const appUrl = (resolvedAppUrl ?? getCustomerAppUrl()).trim().replace(/\/+$/, '');
-  const proofParam = entry.proof ? `&sig=${encodeURIComponent(entry.proof)}` : '';
-  const directActivateUrl = appUrl
-    ? `${appUrl}/?key=${encodeURIComponent(entry.keyCode)}${proofParam}`
-    : '';
+  const directActivateUrl = getDirectActivateUrl(entry, appUrl);
+  const instantSignedKey = entry.proof ? `${entry.keyCode}.${entry.proof}` : entry.keyCode;
 
   return [
     '<b>New License Key Generated</b>',
-    `Key: <code>${escapeHtml(entry.keyCode)}</code>`,
+    '',
+    '<b>Instant Key (Copy &amp; Paste — works even if Admin is offline):</b>',
+    `<code>${escapeHtml(instantSignedKey)}</code>`,
+    '',
+    `Short Key ID: <code>${escapeHtml(entry.keyCode)}</code>`,
     `Plan: ${escapeHtml(entry.planName)}`,
     `Device Limit: ${entry.maxDevices} device${entry.maxDevices > 1 ? 's' : ''}`,
     `Expires: ${entry.durationDays >= 3650 ? 'Lifetime' : escapeHtml(entry.expiresAtIso.slice(0, 10))}`,
@@ -850,8 +895,10 @@ function formatGeneratedKeyMessage(entry: GeneratedLicenseEntry, resolvedAppUrl?
     appUrl ? `\nWebsite: ${escapeHtml(appUrl)}` : '',
     directActivateUrl ? `1-Click Open: ${escapeHtml(directActivateUrl)}` : '',
   ]
-    .filter(Boolean)
-    .join('\n');
+    .filter((line) => line !== undefined && line !== null)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function verifyBotInviteToken(candidate: string): boolean {
@@ -904,7 +951,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
       await sendTelegramMessage(
         chatId,
         formatGeneratedKeyMessage(entry, appUrl),
-        BOT_QUICK_KEYBOARD
+        buildKeyReplyKeyboard(entry, appUrl)
       );
       return;
     }
@@ -1191,7 +1238,7 @@ async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
     await sendTelegramMessage(
       msg.chat.id,
       formatGeneratedKeyMessage(entry, appUrl),
-      BOT_QUICK_KEYBOARD
+      buildKeyReplyKeyboard(entry, appUrl)
     );
     return;
   }
@@ -1458,8 +1505,50 @@ async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
-  // Public License Verification + Device Binding Endpoint
+  const isAllowedPublicOrigin = (originHeader: string | undefined): string | null => {
+    if (!originHeader) return null;
+    try {
+      const u = new URL(originHeader);
+      const customerUrl = getCustomerAppUrl();
+      if (customerUrl) {
+        try {
+          if (new URL(customerUrl).origin === u.origin) return u.origin;
+        } catch {
+          // Ignore malformed customer URL
+        }
+      }
+      if (
+        u.hostname.endsWith('.github.io') ||
+        u.hostname.endsWith('.run.app') ||
+        u.hostname === 'localhost' ||
+        u.hostname === '127.0.0.1'
+      ) {
+        return u.origin;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  // Public License Verification + Device Binding Endpoint (supports CORS for GitHub Pages)
+  app.options('/api/licenses/verify', (req: Request, res: Response) => {
+    const allowedOrigin = isAllowedPublicOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    res.status(204).end();
+  });
+
   app.post('/api/licenses/verify', (req: Request, res: Response) => {
+    const allowedOrigin = isAllowedPublicOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
     const rawKey = typeof req.body?.licenseKey === 'string' ? req.body.licenseKey : '';
     const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId : '';
     const deviceLabel = typeof req.body?.deviceLabel === 'string' ? req.body.deviceLabel : '';
@@ -1561,32 +1650,6 @@ async function startServer(): Promise<void> {
 
   // Customer Request Telegram Notification Route (same-origin or GitHub Pages cross-origin allowlist)
   const requestRateLimits = new Map<string, { count: number; resetAt: number }>();
-
-  const isAllowedPublicOrigin = (originHeader: string | undefined): string | null => {
-    if (!originHeader) return null;
-    try {
-      const u = new URL(originHeader);
-      const customerUrl = getCustomerAppUrl();
-      if (customerUrl) {
-        try {
-          if (new URL(customerUrl).origin === u.origin) return u.origin;
-        } catch {
-          // Ignore malformed customer URL
-        }
-      }
-      if (
-        u.hostname.endsWith('.github.io') ||
-        u.hostname.endsWith('.run.app') ||
-        u.hostname === 'localhost' ||
-        u.hostname === '127.0.0.1'
-      ) {
-        return u.origin;
-      }
-    } catch {
-      return null;
-    }
-    return null;
-  };
 
   app.options('/api/requests/notify', (req: Request, res: Response) => {
     const allowedOrigin = isAllowedPublicOrigin(req.headers.origin);

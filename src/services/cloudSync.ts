@@ -253,6 +253,17 @@ export function subscribeSiteBranding(
   );
 }
 
+export async function getCloudPublicKeyJwk(): Promise<string> {
+  try {
+    const snap = await getDoc(doc(db, 'siteSettings', 'branding'));
+    if (!snap.exists()) return '';
+    const val = snap.data().licensePublicKeyJwk;
+    return typeof val === 'string' ? val.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 export function subscribeAdminLicenses(
   isAdmin: boolean,
   onData: (records: LicenseRecord[]) => void

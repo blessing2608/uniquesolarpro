@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
-  Download,
   Minus,
   Plus,
   RotateCcw,
@@ -40,7 +39,6 @@ interface StringSizerWorkspaceProps {
   summary: StringSizingSummary | null;
   onOpenPanelDb: () => void;
   onOpenInverterDb: () => void;
-  onExportReport: () => void;
 }
 
 export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
@@ -58,7 +56,6 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
   summary,
   onOpenPanelDb,
   onOpenInverterDb,
-  onExportReport,
 }) => {
   const labels = t(lang);
 
@@ -298,14 +295,6 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
               >
                 <Zap className="w-4 h-4" />
                 {labels.autoFillOptimal}
-              </button>
-              <button
-                type="button"
-                onClick={onExportReport}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium border border-slate-700 bg-slate-900/80 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Download className="w-4 h-4" />
-                {labels.exportReport}
               </button>
             </div>
           </div>

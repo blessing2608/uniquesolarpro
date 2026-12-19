@@ -240,11 +240,15 @@ export const AdminControlPanel: React.FC<AdminControlPanelProps> = ({
   // Auto-sync whenever botStatus or cloudLicenses updates
   useEffect(() => {
     if (!isAdmin || !auth.currentUser || !botStatus) return;
-    const backendUrl =
+    const candidateBackendUrl =
       botStatus.publicBackendUrl ||
       (!isStaticHostedFrontend() && window.location.origin.startsWith('https://')
         ? window.location.origin
-        : undefined);
+        : '');
+    const backendUrl =
+      candidateBackendUrl && !candidateBackendUrl.includes('ais-dev-')
+        ? candidateBackendUrl
+        : undefined;
     const serverConfigured = (botStatus.configuredPublicAppUrl || '').trim().replace(/\/+$/, '');
     const cloudSaved = (branding.customerAppUrl || '').trim().replace(/\/+$/, '');
     const customUrl =

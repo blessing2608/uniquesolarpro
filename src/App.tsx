@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Calculator,
   Cpu,
-  Download,
   Home,
   Languages,
   Layers,
@@ -65,10 +64,6 @@ import {
   SolarPanel,
 } from './types/solar';
 import { getDeviceLabel, getOrCreateDeviceId } from './utils/device';
-import {
-  downloadCsvFile,
-  serializeSizingReportCsv,
-} from './utils/csv';
 import { buildAutoMpptConfigs, calculateStringSizing } from './utils/solarMath';
 
 type ActiveTab =
@@ -368,9 +363,13 @@ export default function App() {
           }).catch(() => undefined);
         }
 
-        const backendApiUrl =
+        const candidateBackendUrl =
           data.publicBackendUrl ||
-          (window.location.origin.startsWith('https://') ? window.location.origin : undefined);
+          (window.location.origin.startsWith('https://') ? window.location.origin : '');
+        const backendApiUrl =
+          candidateBackendUrl && !candidateBackendUrl.includes('ais-dev-')
+            ? candidateBackendUrl
+            : undefined;
         await syncServerLicenseMetadataToCloud({
           uid: user.uid,
           recentKeys: data.recentKeys || [],
@@ -686,23 +685,6 @@ export default function App() {
     );
   };
 
-  const handleExportSizingReport = () => {
-    if (!selectedPanel || !selectedInverter || !summary) return;
-    const csv = serializeSizingReportCsv(selectedPanel, selectedInverter, climate, summary);
-    const slug = `${selectedInverter.manufacturer}_${selectedInverter.model}`
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_');
-    downloadCsvFile(`unique_solar_sizing_${slug}.csv`, csv);
-    showToast(
-      pickLang(
-        lang,
-        'Exported string sizing report CSV.',
-        'String Sizing Report CSV ထုတ်ယူပြီးပါပြီ။',
-        '已导出组串设计 CSV 报告。'
-      )
-    );
-  };
-
   // Show Paid License Gate if Admin enabled license requirement and visitor has no active license (unless ?admin=1 / #admin)
   if (branding.requireLicenseForUsers && !isAdmin && !activatedLicense && !adminPortalRequested) {
     return (
@@ -805,20 +787,6 @@ export default function App() {
               )}
               <span className="truncate">{displayBrandName}</span>
             </a>
-          </div>
-
-          {/* Right: Single Primary CTA */}
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={handleExportSizingReport}
-              disabled={!summary}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold bg-amber-500 text-slate-950 rounded-md hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{labels.exportReport}</span>
-              <span className="sm:hidden">CSV</span>
-            </button>
           </div>
         </div>
       </header>
@@ -1142,7 +1110,6 @@ export default function App() {
             summary={summary}
             onOpenPanelDb={() => setActiveTab('panels')}
             onOpenInverterDb={() => setActiveTab('inverters')}
-            onExportReport={handleExportSizingReport}
           />
         )}
 

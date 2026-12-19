@@ -4,6 +4,7 @@ import {
   bindClaimSlotCloud,
   bindDeviceSlotCloud,
   getCloudLicenseDoc,
+  getCloudPublicKeyJwk,
   syncSiteBrandingMetaCloud,
 } from './cloudSync';
 
@@ -29,8 +30,54 @@ export interface LicenseVerifyResult {
   error?: string;
 }
 
+export function parseLicenseInput(rawInput: string): {
+  keyCode: string;
+  proofSig?: string;
+} {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return { keyCode: '' };
+
+  // Handle full 1-Click Open URL pasted into the input box
+  if (trimmed.includes('://') || /[?&]key=/i.test(trimmed)) {
+    try {
+      const parsedUrl = new URL(
+        trimmed.includes('://') ? trimmed : `https://example.com/${trimmed.replace(/^\//, '')}`
+      );
+      const urlKey = parsedUrl.searchParams.get('key');
+      const urlSig = parsedUrl.searchParams.get('sig');
+      if (urlKey) {
+        return {
+          keyCode: urlKey.trim().toUpperCase(),
+          proofSig: urlSig ? urlSig.trim() : undefined,
+        };
+      }
+    } catch {
+      const keyMatch = trimmed.match(/[?&]key=([^&#\s]+)/i);
+      const sigMatch = trimmed.match(/[?&]sig=([^&#\s]+)/i);
+      if (keyMatch?.[1]) {
+        return {
+          keyCode: decodeURIComponent(keyMatch[1]).trim().toUpperCase(),
+          proofSig: sigMatch?.[1] ? decodeURIComponent(sigMatch[1]).trim() : undefined,
+        };
+      }
+    }
+  }
+
+  // Handle self-contained signed key: USD-...-SIG.<base64urlProof> (also accepts ~ or |)
+  const sepMatch = trimmed.match(/^([^.~|\s]+)[.~|]([A-Za-z0-9_-]{20,})$/);
+  if (sepMatch) {
+    return {
+      keyCode: sepMatch[1].trim().toUpperCase(),
+      proofSig: sepMatch[2].trim(),
+    };
+  }
+
+  return { keyCode: trimmed.toUpperCase() };
+}
+
 export function parseLicenseKeyFormat(rawKey: string): ParsedLicenseInfo {
-  const cleaned = rawKey.trim().toUpperCase();
+  const extracted = parseLicenseInput(rawKey);
+  const cleaned = extracted.keyCode;
   const parts = cleaned.split('-');
 
   let planCode = '';
@@ -255,10 +302,30 @@ export function isStaticHostedFrontend(): boolean {
   );
 }
 
-export function resolveApiUrl(path: string): string {
-  const configuredBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+export function resolveApiUrl(path: string, backendBaseOverride?: string): string {
+  const configuredBase = (
+    backendBaseOverride ||
+    import.meta.env.VITE_API_BASE_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/$/, '');
   if (configuredBase) return `${configuredBase}${path}`;
   return path;
+}
+
+function getUsableCrossOriginBackend(branding: SiteBranding): string {
+  const envBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+  if (envBase) return envBase;
+  const cloudBackend = (branding.backendApiUrl || '').trim().replace(/\/$/, '');
+  if (
+    cloudBackend &&
+    cloudBackend.startsWith('https://') &&
+    !cloudBackend.includes('ais-dev-')
+  ) {
+    return cloudBackend;
+  }
+  return '';
 }
 
 export async function verifyLicenseUniversal(params: {
@@ -270,7 +337,9 @@ export async function verifyLicenseUniversal(params: {
   strictDeviceCheck?: boolean;
 }): Promise<LicenseVerifyResult> {
   const strictDeviceCheck = params.strictDeviceCheck !== false;
-  const parsed = parseLicenseKeyFormat(params.licenseKey);
+  const extractedInput = parseLicenseInput(params.licenseKey);
+  const effectiveProofSig = params.proofSig || extractedInput.proofSig;
+  const parsed = parseLicenseKeyFormat(extractedInput.keyCode);
   if (!parsed.validFormat) {
     return { valid: false, reason: 'invalid', error: 'Invalid license key format.' };
   }
@@ -285,15 +354,18 @@ export async function verifyLicenseUniversal(params: {
     };
   }
 
-  // 1. Try Express backend API when running on AI Studio / backend-connected host
-  const canTryBackend =
-    !isStaticHostedFrontend() || Boolean((import.meta.env.VITE_API_BASE_URL || '').trim());
+  // 1. Try Express backend API when running on AI Studio / backend-connected host OR public non-preview backendApiUrl
+  const crossOriginBackend = isStaticHostedFrontend()
+    ? getUsableCrossOriginBackend(params.branding)
+    : '';
+  const canTryBackend = !isStaticHostedFrontend() || Boolean(crossOriginBackend);
+  const verifyApiUrl = resolveApiUrl('/api/licenses/verify', crossOriginBackend);
 
   if (canTryBackend) {
     try {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(resolveApiUrl('/api/licenses/verify'), {
+      const res = await fetch(verifyApiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -370,7 +442,7 @@ export async function verifyLicenseUniversal(params: {
 
           // Commit server-side device binding now that Cloud Firestore lock succeeded
           try {
-            await fetch(resolveApiUrl('/api/licenses/verify'), {
+            await fetch(verifyApiUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -415,11 +487,19 @@ export async function verifyLicenseUniversal(params: {
     throw new Error('Cloud license lookup failed during background verification.');
   }
 
-  const hasValidEcdsaProof = await verifyEcdsaProof(
+  let hasValidEcdsaProof = await verifyEcdsaProof(
     parsed.cleanedKey,
-    params.proofSig,
+    effectiveProofSig,
     params.branding.licensePublicKeyJwk
   );
+
+  // If a proof signature was supplied but failed (e.g. stale/missing cached branding JWK), refresh from Cloud once
+  if (!hasValidEcdsaProof && effectiveProofSig) {
+    const freshJwk = await getCloudPublicKeyJwk();
+    if (freshJwk && freshJwk !== params.branding.licensePublicKeyJwk) {
+      hasValidEcdsaProof = await verifyEcdsaProof(parsed.cleanedKey, effectiveProofSig, freshJwk);
+    }
+  }
 
   if (cloudDoc) {
     if (cloudDoc.status === 'revoked') {

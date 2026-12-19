@@ -21,7 +21,7 @@ import {
   LicenseLockNotice,
   SiteBranding,
 } from '../types/solar';
-import { verifyLicenseUniversal } from '../services/licenseVerifier';
+import { parseLicenseInput, verifyLicenseUniversal } from '../services/licenseVerifier';
 import { getDeviceLabel, getOrCreateDeviceId } from '../utils/device';
 import { buildViberChatUrl } from '../utils/viber';
 import solarArrayHeroImg from '../assets/images/solar_array_hero_1796565359671.jpg';
@@ -64,8 +64,10 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
   const deviceLabel = getDeviceLabel();
 
   const verifyAndActivate = async (rawKey: string, sigOverride?: string) => {
-    const trimmed = rawKey.trim().toUpperCase();
-    if (!trimmed) return;
+    const extracted = parseLicenseInput(rawKey);
+    const cleanedKeyCode = extracted.keyCode;
+    const effectiveSig = sigOverride || extracted.proofSig;
+    if (!cleanedKeyCode) return;
 
     setLoading(true);
     setError(null);
@@ -73,8 +75,8 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
 
     try {
       const data = await verifyLicenseUniversal({
-        licenseKey: trimmed,
-        proofSig: sigOverride,
+        licenseKey: cleanedKeyCode,
+        proofSig: effectiveSig,
         deviceId,
         deviceLabel,
         branding,
@@ -116,13 +118,19 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
             )
           );
         } else if (data.reason === 'unverified_offline') {
+          const hasAnyProof = Boolean(effectiveSig);
           setError(
             pickLang(
               lang,
-              data.error ||
-                'Unable to verify this key or device lock offline. Check internet connection, open the Telegram "1-Click Open" link, or ask Admin to sync keys.',
-              'ဤ Key ကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ (သို့မဟုတ်) အင်တာနက်ချိတ်ဆက်မှု/Cloud Device Lock စစ်ဆေးမှု မအောင်မြင်ပါ။ Telegram Bot မှ "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ (သို့) အင်တာနက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။',
-              '无法验证此密钥或设备锁状态：请检查网络连接、直接点击 Telegram 机器人的“一键激活”链接，或联系管理员同步云端密钥。'
+              hasAnyProof
+                ? 'Unable to verify this signed key/link. Check your internet connection or ask Admin to generate a fresh key from Telegram Bot.'
+                : 'This short key has not been synced to Cloud yet. Please paste the full Instant Key (with .sig), tap the Telegram "1-Click Open" link, or ask Admin to open Admin & Bot to sync.',
+              hasAnyProof
+                ? 'ဤ Key / Link ကို စစ်ဆေး၍ မရပါ။ အင်တာနက်စစ်ဆေးပါ (သို့) Telegram Bot မှ Key အသစ်ပြန်ထုတ်ပေးရန် Admin ထံ ဆက်သွယ်ပါ။'
+                : 'ဤ Key အတိုကို Cloud ထဲသို့ Sync မလုပ်ရသေးပါ။ Telegram Bot မှ "1-Click Open" Link ကို တိုက်ရိုက်နှိပ်ဖွင့်ပါ၊ Key အပြည့်အစုံ (အစက်နောက်က စာသားအပါ) ကူးထည့်ပါ (သို့) Admin မှ Admin & Bot ဖွင့်၍ Sync လုပ်ပေးပါ။',
+              hasAnyProof
+                ? '无法验证此签名密钥或链接：请检查网络连接，或联系管理员在 Telegram 机器人重新生成密钥。'
+                : '此短密钥尚未同步至云端：请粘贴完整即时密钥（包含小数点后的签名）、直接点击 Telegram 机器人的“一键激活”链接，或联系管理员在后台同步。'
             )
           );
         } else {
@@ -140,13 +148,13 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
       }
 
       onActivateLicense({
-        licenseKey: trimmed,
+        licenseKey: cleanedKeyCode,
         keyId: data.keyId,
         planName: data.planName || 'Pro License',
         maxDevices: data.maxDevices || 1,
         expiresAtIso: data.expiresAtIso || '',
         activatedAtIso: new Date().toISOString(),
-        proofSig: sigOverride,
+        proofSig: effectiveSig,
       });
     } catch {
       setError(
@@ -419,7 +427,9 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({
                         setProofSig(undefined);
                       }}
                       placeholder="USD-PRO30D-20270106-D1-..."
-                      className="w-full h-11 pl-9 pr-3 text-sm font-mono uppercase bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="w-full h-11 pl-9 pr-3 text-sm font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
                     />
                   </div>
                 </label>
