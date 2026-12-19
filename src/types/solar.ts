@@ -93,6 +93,8 @@ export interface MpptEvaluation {
       | 'OVERCURRENT_ISC'
       | 'CLIPPING_IMP'
       | 'STRING_MISMATCH'
+      | 'EXCEEDS_MAX_DC_POWER'
+      | 'TOO_MANY_STRINGS'
       | 'OK';
     messageEn: string;
     messageMy: string;

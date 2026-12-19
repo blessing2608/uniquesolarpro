@@ -1107,6 +1107,7 @@ export default function App() {
             onChangeMpptConfigs={setMpptConfigs}
             onAutoFillMppts={handleAutoFillMppts}
             onClearMppts={handleClearMppts}
+            climate={climate}
             summary={summary}
             onOpenPanelDb={() => setActiveTab('panels')}
             onOpenInverterDb={() => setActiveTab('inverters')}

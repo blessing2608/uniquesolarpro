@@ -7,6 +7,7 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
+  Wand2,
   Zap,
 } from 'lucide-react';
 import { pickLang, t } from '../i18n/translations';
@@ -14,10 +15,13 @@ import {
   Inverter,
   Language,
   MpptChannelConfig,
+  SiteClimate,
   SolarPanel,
   StringSizingSummary,
 } from '../types/solar';
 import {
+  AutoStringResult,
+  buildSmartAutoMpptConfigs,
   formatMpptSpecList,
   getTotalInverterStrings,
   resolveChannelStringPanels,
@@ -36,6 +40,7 @@ interface StringSizerWorkspaceProps {
   onChangeMpptConfigs: (next: MpptChannelConfig[]) => void;
   onAutoFillMppts: () => void;
   onClearMppts: () => void;
+  climate: SiteClimate;
   summary: StringSizingSummary | null;
   onOpenPanelDb: () => void;
   onOpenInverterDb: () => void;
@@ -53,6 +58,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
   onChangeMpptConfigs,
   onAutoFillMppts,
   onClearMppts,
+  climate,
   summary,
   onOpenPanelDb,
   onOpenInverterDb,
@@ -119,6 +125,29 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
     }
   }, [selectedPanel?.id, selectedPanel?.manufacturer]);
 
+  const [autoTargetInput, setAutoTargetInput] = useState<string>('');
+  const [autoFeedback, setAutoFeedback] = useState<{
+    result: AutoStringResult;
+    requested?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setAutoFeedback(null);
+  }, [selectedPanel?.id, selectedInverter?.id]);
+
+  const handleRunAutoStringing = () => {
+    if (!selectedPanel || !selectedInverter) return;
+    const trimmed = autoTargetInput.trim();
+    const parsed = trimmed === '' ? undefined : Number(trimmed);
+    const desired =
+      typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0
+        ? Math.round(parsed)
+        : undefined;
+    const result = buildSmartAutoMpptConfigs(selectedPanel, selectedInverter, climate, desired);
+    onChangeMpptConfigs(result.configs);
+    setAutoFeedback({ result, requested: desired });
+  };
+
   useEffect(() => {
     if (!selectedInverter) return;
     const activeBrand = normalizeBrandKey(selectedInverter.manufacturer);
@@ -166,6 +195,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
   };
 
   const updateStringsCount = (mpptIndex: number, nextStringsCount: number) => {
+    setAutoFeedback(null);
     const safeStrings = Math.max(0, Math.round(nextStringsCount));
     onChangeMpptConfigs(
       mpptConfigs.map((c) => {
@@ -202,6 +232,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
     stringIdx: number,
     nextCount: number
   ) => {
+    setAutoFeedback(null);
     const safePanels = Math.max(0, Math.min(40, Math.round(nextCount)));
     onChangeMpptConfigs(
       mpptConfigs.map((c) => {
@@ -221,6 +252,7 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
   };
 
   const applySeriesToAllActive = (panelsCount: number) => {
+    setAutoFeedback(null);
     const safeCount = Math.max(0, Math.round(panelsCount));
     onChangeMpptConfigs(
       mpptConfigs.map((c) => ({
@@ -290,7 +322,10 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={onAutoFillMppts}
+                onClick={() => {
+                  setAutoFeedback(null);
+                  onAutoFillMppts();
+                }}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold bg-amber-500 text-slate-950 rounded-md hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
               >
                 <Zap className="w-4 h-4" />
@@ -312,7 +347,13 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
                 {pickLang(lang, 'panels', 'ချပ်', '块')}
               </span>
             </div>
-            <div className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <div
+              className={`mt-1 text-[11px] sm:text-xs tabular-nums ${
+                summary.exceedsMaxDcPower
+                  ? 'text-amber-700 dark:text-amber-400 font-medium'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
               {labels.maxCapacityHint}: ~{summary.maxRecommendedPanelsPerInverter}{' '}
               {pickLang(lang, 'panels', 'ချပ်', '块')}
             </div>
@@ -421,44 +462,125 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
         </div>
       </section>
 
-      {/* Dedicated Box: Max Solar Panels by Inverter Max DC Power (W) ÷ Panel Watt (W) */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="space-y-0.5">
-          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-            {pickLang(
-              lang,
-              'Max Panels per Inverter (Max DC ÷ Panel Watt)',
-              'Max DC ÷ Solar Watt (အများဆုံး Solar အချပ်ရေ)',
-              '单台逆变器最大组件数 (Max DC ÷ 组件功率)'
-            )}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-            {selectedInverter.maxDcPowerW.toLocaleString()} W ÷ {selectedPanel.pmaxW} W ={' '}
-            {(selectedPanel.pmaxW > 0
-              ? selectedInverter.maxDcPowerW / selectedPanel.pmaxW
-              : 0
-            ).toFixed(2)}
-          </div>
-        </div>
-        <div className="flex items-baseline gap-2.5 shrink-0">
-          <span className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400">
-            {selectedPanel.pmaxW > 0
+      {/* Dedicated Boxes: Min Panels per String & Max Panels per Inverter */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+        {(() => {
+          const hasBelowMinString = summary.mpptEvaluations.some(
+            (ev) => ev.severity !== 'unused' && ev.issues.some((i) => i.code === 'BELOW_MPPT_HOT')
+          );
+          return (
+            <div
+              className={`rounded-lg border px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                hasBelowMinString
+                  ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-400 dark:border-amber-500/80'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <span>
+                    {pickLang(
+                      lang,
+                      'Min Panels per String (MPPT Min ÷ Hot Vmp)',
+                      'String တစ်ခုလျှင် အနည်းဆုံး (MPPT Min ÷ Hot Vmp)',
+                      '单串最小组件数 (MPPT Min ÷ 高温 Vmp)'
+                    )}
+                  </span>
+                  {hasBelowMinString && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      {pickLang(lang, 'Below min', 'အနည်းဆုံးအောက်', '低于下限')}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  {selectedInverter.mpptMinV} V ÷ {summary.panelVmpHotV.toFixed(1)} V ={' '}
+                  {(summary.panelVmpHotV > 0
+                    ? selectedInverter.mpptMinV / summary.panelVmpHotV
+                    : 0
+                  ).toFixed(2)}
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2 shrink-0">
+                <span
+                  className={`text-2xl sm:text-3xl font-bold font-mono tabular-nums ${
+                    hasBelowMinString
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {summary.minPanelsByMppt}
+                </span>
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {pickLang(lang, 'panels / string', 'ချပ် / string', '块 / 串')}
+                </span>
+                <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                  ({(summary.minPanelsByMppt * selectedPanel.pmaxW).toLocaleString()} W)
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
+        {(() => {
+          const maxPanelsByPower =
+            selectedPanel.pmaxW > 0
               ? Math.floor(selectedInverter.maxDcPowerW / selectedPanel.pmaxW)
-              : 0}
-          </span>
-          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            {pickLang(lang, 'panels max', 'ချပ် (အများဆုံး)', '块（上限）')}
-          </span>
-          <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
-            (
-            {(
-              (selectedPanel.pmaxW > 0
-                ? Math.floor(selectedInverter.maxDcPowerW / selectedPanel.pmaxW)
-                : 0) * selectedPanel.pmaxW
-            ).toLocaleString()}{' '}
-            W)
-          </span>
-        </div>
+              : 0;
+          const isOverPower = summary.exceedsMaxDcPower;
+          const excessPanels = Math.max(0, summary.totalPanels - maxPanelsByPower);
+          return (
+            <div
+              className={`rounded-lg border px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                isOverPower
+                  ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-400 dark:border-amber-500/80'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <span>
+                    {pickLang(
+                      lang,
+                      'Max Panels per Inverter (Max DC ÷ Panel Watt)',
+                      'Max DC ÷ Solar Watt (အများဆုံး Solar အချပ်ရေ)',
+                      '单台逆变器最大组件数 (Max DC ÷ 组件功率)'
+                    )}
+                  </span>
+                  {isOverPower && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      {pickLang(
+                        lang,
+                        `+${excessPanels} over`,
+                        `+${excessPanels} ချပ် ကျော်`,
+                        `超出 +${excessPanels} 块`
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  {selectedInverter.maxDcPowerW.toLocaleString()} W ÷ {selectedPanel.pmaxW} W ={' '}
+                  {(selectedPanel.pmaxW > 0
+                    ? selectedInverter.maxDcPowerW / selectedPanel.pmaxW
+                    : 0
+                  ).toFixed(2)}
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2 shrink-0">
+                <span className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                  {maxPanelsByPower}
+                </span>
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {pickLang(lang, 'panels max', 'ချပ် (အများဆုံး)', '块（上限）')}
+                </span>
+                <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                  ({(maxPanelsByPower * selectedPanel.pmaxW).toLocaleString()} W)
+                </span>
+              </div>
+            </div>
+          );
+        })()}
       </section>
 
       {/* Section 1: Equipment Selection (Full-Width 2-Column) */}
@@ -782,14 +904,65 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
 
       {/* Section 3: Per-MPPT String Allocation */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {labels.mpptBuilderTitle}
-          </h2>
+        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {labels.mpptBuilderTitle}
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {pickLang(
+                lang,
+                'Enter total panels (or leave blank for max safe) and auto-balance across MPPTs.',
+                'စုစုပေါင်း Solar ချပ်ရေထည့်ပါ (သို့) ဗလာထားပြီး Max Safe အလိုအလျောက်ခွဲပေးနိုင်ပါသည်။',
+                '输入组件总数（留空则按最大安全配置），自动均衡分配至各路 MPPT。'
+              )}
+            </p>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center gap-1.5">
+              <label
+                htmlFor="mppt-auto-target"
+                className="text-[11px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+              >
+                {pickLang(lang, 'Panels', 'အချပ်ရေ', '组件数')}
+              </label>
+              <input
+                id="mppt-auto-target"
+                type="number"
+                min={1}
+                max={200}
+                value={autoTargetInput}
+                onChange={(e) => {
+                  setAutoTargetInput(e.target.value);
+                  if (autoFeedback) setAutoFeedback(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleRunAutoStringing();
+                  }
+                }}
+                placeholder={pickLang(lang, 'Max Safe', 'Max Safe', '最大安全')}
+                className="w-24 h-8 px-2 text-center font-mono text-xs tabular-nums border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
+              />
+            </div>
+
             <button
               type="button"
-              onClick={onClearMppts}
+              onClick={handleRunAutoStringing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-amber-500 text-slate-950 rounded-md hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              {pickLang(lang, 'MPPT Auto Stringing', 'MPPT Auto Stringing', 'MPPT 自动组串')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAutoFeedback(null);
+                onClearMppts();
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -797,6 +970,117 @@ export const StringSizerWorkspace: React.FC<StringSizerWorkspaceProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Auto Stringing Feedback Notice */}
+        {autoFeedback && (() => {
+          const { result, requested } = autoFeedback;
+          const activeBreakdown = result.configs
+            .filter((c) => c.stringsCount > 0)
+            .map((c) => {
+              const list = resolveChannelStringPanels(c);
+              return `MPPT ${c.mpptIndex}: ${list.join('+')}`;
+            })
+            .join(' · ');
+
+          const isWarn =
+            result.status === 'capped_by_power' ||
+            result.status === 'capped_by_voltage' ||
+            result.status === 'below_min_string';
+          const isDanger = result.status === 'incompatible';
+
+          return (
+            <div
+              role="status"
+              className={`mx-4 mt-4 sm:mx-5 flex items-start gap-2 rounded-lg border px-3.5 py-2 text-xs leading-relaxed ${
+                isDanger
+                  ? 'border-red-400 dark:border-red-500/70 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200'
+                  : isWarn
+                    ? 'border-amber-400 dark:border-amber-500/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                    : 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
+              }`}
+            >
+              {isDanger ? (
+                <ShieldAlert className="w-4 h-4 mt-0.5 shrink-0" />
+              ) : isWarn ? (
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+              )}
+              <div>
+                {result.status === 'incompatible' &&
+                  pickLang(
+                    lang,
+                    'No safe MPPT auto-string layout found for this panel and inverter combination.',
+                    'ဤ Solar နှင့် Inverter အတွဲအတွက် စိတ်ချရသော Auto Stringing အစီအစဉ် မရှိပါ။',
+                    '当前组件与逆变器参数组合无法生成安全自动组串方案。'
+                  )}
+                {result.status === 'ok' &&
+                  pickLang(
+                    lang,
+                    `Auto-strung ${result.totalPanels} panels safely (${activeBreakdown}).`,
+                    `${result.totalPanels} ချပ်ကို စိတ်ချရစွာ အလိုအလျောက်ခွဲပေးပြီးပါပြီ (${activeBreakdown})။`,
+                    `已安全自动分配 ${result.totalPanels} 块组件（${activeBreakdown}）。`
+                  )}
+                {result.status === 'capped_by_power' &&
+                  pickLang(
+                    lang,
+                    `Requested ${requested} panels exceeds Max DC Power limit — auto-capped at ${result.totalPanels} safe panels (${activeBreakdown}).`,
+                    `ထည့်သွင်းသော ${requested} ချပ်သည် Max DC Power ထက်ကျော်နေ၍ အများဆုံးစိတ်ချရသော ${result.totalPanels} ချပ်သို့ ကန့်သတ်ခွဲပေးထားပါသည် (${activeBreakdown})။`,
+                    `输入的 ${requested} 块超过最大输入功率限制，已自动限制为 ${result.totalPanels} 块安全配置（${activeBreakdown}）。`
+                  )}
+                {result.status === 'capped_by_voltage' &&
+                  pickLang(
+                    lang,
+                    `Requested ${requested} panels exceeds safe Cold Voc / MPPT string capacity — auto-capped at ${result.totalPanels} safe panels (${activeBreakdown}).`,
+                    `ထည့်သွင်းသော ${requested} ချပ်သည် Cold Voc / MPPT အကန့်အသတ်ထက်ကျော်နေ၍ အများဆုံးစိတ်ချရသော ${result.totalPanels} ချပ်သို့ ကန့်သတ်ခွဲပေးထားပါသည် (${activeBreakdown})။`,
+                    `输入的 ${requested} 块超过低温 Voc / MPPT 容量上限，已自动限制为 ${result.totalPanels} 块安全配置（${activeBreakdown}）。`
+                  )}
+                {result.status === 'below_min_string' &&
+                  pickLang(
+                    lang,
+                    `Placed ${result.totalPanels} panels on MPPT 1, which is below the recommended minimum (${summary.minPanelsByMppt} panels / string).`,
+                    `${result.totalPanels} ချပ်ကို MPPT 1 တွင်ထည့်ထားပါသည် — String အနည်းဆုံး (${summary.minPanelsByMppt} ချပ်) အောက် ရောက်နေပါသည်။`,
+                    `已将 ${result.totalPanels} 块放入 MPPT 1，但低于建议单串最小数量 (${summary.minPanelsByMppt} 块/串)。`
+                  )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Inverter Total Max Panels / Max DC Power Warning Banner */}
+        {summary.exceedsMaxDcPower && (() => {
+          const maxPanelsByPower =
+            selectedPanel.pmaxW > 0
+              ? Math.floor(selectedInverter.maxDcPowerW / selectedPanel.pmaxW)
+              : 0;
+          const excessPanels = Math.max(0, summary.totalPanels - maxPanelsByPower);
+          const excessWatts = Math.max(0, summary.totalDcPowerW - selectedInverter.maxDcPowerW);
+          return (
+            <div
+              role="alert"
+              className="mx-4 mt-4 sm:mx-5 flex items-start gap-2.5 rounded-lg border border-amber-400 dark:border-amber-500/70 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
+            >
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
+              <div className="leading-relaxed">
+                <span className="font-semibold">
+                  {pickLang(
+                    lang,
+                    'Warning: Exceeds Max Panels per Inverter',
+                    'သတိပေးချက် — Max Panels per Inverter ထက် ကျော်နေပါသည်',
+                    '警告：已超出单台逆变器最大组件上限'
+                  )}
+                </span>{' '}
+                —{' '}
+                {pickLang(
+                  lang,
+                  `Total ${summary.totalPanels} panels (${summary.totalDcPowerW.toLocaleString()} W) exceeds the ${maxPanelsByPower}-panel max (${selectedInverter.maxDcPowerW.toLocaleString()} W) by +${excessPanels} panel${excessPanels === 1 ? '' : 's'} (+${excessWatts.toLocaleString()} W). Inverter clipping may occur at peak sunlight.`,
+                  `စုစုပေါင်း ${summary.totalPanels} ချပ် (${summary.totalDcPowerW.toLocaleString()} W) သည် အများဆုံး ${maxPanelsByPower} ချပ် (${selectedInverter.maxDcPowerW.toLocaleString()} W) ထက် +${excessPanels} ချပ် (+${excessWatts.toLocaleString()} W) ကျော်နေပါသည်။ နေရောင်ပြင်းချိန် Watt ကန့်သတ် (Clipping) ဖြစ်နိုင်ပါသည်။`,
+                  `合计 ${summary.totalPanels} 块 (${summary.totalDcPowerW.toLocaleString()} W) 已超出上限 ${maxPanelsByPower} 块 (${selectedInverter.maxDcPowerW.toLocaleString()} W) 共 +${excessPanels} 块 (+${excessWatts.toLocaleString()} W)，正午强光时段可能发生削峰限功率。`
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Phone & Tablet Portrait Card Layout */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 lg:hidden">

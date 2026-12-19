@@ -132,7 +132,7 @@ export function evaluateMpptChannel(
   const maxSeries = Math.max(...activeStrings);
 
   const vocColdV = maxSeries * panelVocColdV;
-  const vocStcV = minSeries * panel.vocV;
+  const vocStcV = maxSeries * panel.vocV;
   const vmpHotV = minSeries * panelVmpHotV;
   const vmpStcV = minSeries * panel.vmpV;
   const vmpColdV = maxSeries * panelVmpColdV;
@@ -148,6 +148,16 @@ export function evaluateMpptChannel(
       messageEn: `Cold Voc (${vocColdV.toFixed(1)}V) exceeds safe limit (${effectiveMaxDcVoltageV.toFixed(0)}V). Reduce panels in series.`,
       messageMy: `အေးချိန် Voc (${vocColdV.toFixed(1)}V) သည် Inverter ခံနိုင်ရည် (${effectiveMaxDcVoltageV.toFixed(0)}V) ထက် ကျော်နေပါသည်။ Solar ချပ်ရေ လျှော့ပါ။`,
       messageZh: `低温 Voc (${vocColdV.toFixed(1)}V) 超过逆变器安全上限 (${effectiveMaxDcVoltageV.toFixed(0)}V)，请减少串联组件数量。`,
+    });
+  }
+
+  if (activeCount > maxStringsLimit) {
+    issues.push({
+      code: 'TOO_MANY_STRINGS',
+      level: 'danger',
+      messageEn: `Active strings (${activeCount}S) exceed MPPT ${mpptIndex} input limit (${maxStringsLimit}S). Reduce strings on this channel.`,
+      messageMy: `ချိတ်ထားသော String (${activeCount}S) သည် MPPT ${mpptIndex} လက်ခံနိုင်သည့် (${maxStringsLimit}S) ထက် ကျော်နေပါသည်။ String အရေအတွက် လျှော့ပါ။`,
+      messageZh: `当前组串数量 (${activeCount}S) 超过 MPPT ${mpptIndex} 最大输入路数 (${maxStringsLimit}S)，请减少该通道组串。`,
     });
   }
 
@@ -285,17 +295,22 @@ export function calculateStringSizing(
   const effectiveMaxDcVoltageV =
     inverter.maxDcVoltageV * (1 - Math.max(0, climate.vocSafetyMarginPct) / 100);
 
-  const minPanelsByMppt = Math.max(1, Math.ceil(inverter.mpptMinV / panelVmpHotV));
-  const minPanelsByStart = Math.max(1, Math.ceil(inverter.startVoltageV / panelVocHotV));
+  const minPanelsByMppt =
+    panelVmpHotV > 0 ? Math.max(1, Math.ceil(inverter.mpptMinV / panelVmpHotV)) : 1;
+  const minPanelsByStart =
+    panelVocHotV > 0 ? Math.max(1, Math.ceil(inverter.startVoltageV / panelVocHotV)) : 1;
   const recommendedMinPanels = minPanelsByMppt;
 
-  const maxPanelsByVoc = Math.max(0, Math.floor(effectiveMaxDcVoltageV / panelVocColdV));
-  const maxPanelsByMppt = Math.max(0, Math.floor(inverter.mpptMaxV / panelVmpColdV));
+  const maxPanelsByVoc =
+    panelVocColdV > 0 ? Math.max(0, Math.floor(effectiveMaxDcVoltageV / panelVocColdV)) : 0;
+  const maxPanelsByMppt =
+    panelVmpColdV > 0 ? Math.max(0, Math.floor(inverter.mpptMaxV / panelVmpColdV)) : 0;
   const recommendedMaxPanels = Math.min(maxPanelsByVoc, maxPanelsByMppt);
 
   const isRangeValid = recommendedMinPanels <= maxPanelsByVoc && maxPanelsByVoc >= 1;
 
-  const targetByNominal = Math.round(inverter.nominalDcVoltageV / panel.vmpV);
+  const targetByNominal =
+    panel.vmpV > 0 ? Math.round(inverter.nominalDcVoltageV / panel.vmpV) : recommendedMinPanels;
   let optimalPanelsPerString = targetByNominal;
   if (recommendedMaxPanels >= recommendedMinPanels) {
     optimalPanelsPerString = Math.min(
@@ -330,15 +345,39 @@ export function calculateStringSizing(
   for (let i = 1; i <= inverter.mpptCount; i++) {
     const chStrings = getMpptStringsLimit(inverter, i);
     const chMaxIsc = getMpptMaxIscA(inverter, i);
-    if (panel.iscA <= chMaxIsc) {
+    if (panel.iscA <= 0) {
+      safeStringsTotal += chStrings;
+    } else if (panel.iscA <= chMaxIsc) {
       safeStringsTotal += Math.min(chStrings, Math.floor(chMaxIsc / panel.iscA));
     }
   }
   const maxBySeriesAndStrings = safeStringsTotal * maxPanelsByVoc;
-  const maxByPower = Math.floor(inverter.maxDcPowerW / panel.pmaxW);
+  const maxByPower = panel.pmaxW > 0 ? Math.floor(inverter.maxDcPowerW / panel.pmaxW) : 0;
   const maxRecommendedPanelsPerInverter = Math.min(maxBySeriesAndStrings, maxByPower);
 
-  const activeEvals = mpptEvaluations.filter((e) => e.severity !== 'unused');
+  const excessPanels = Math.max(0, totalPanels - maxByPower);
+  const excessWatts = Math.max(0, totalDcPowerW - inverter.maxDcPowerW);
+
+  const finalMpptEvaluations: MpptEvaluation[] = exceedsMaxDcPower
+    ? mpptEvaluations.map((ev): MpptEvaluation => {
+        if (ev.severity === 'unused') return ev;
+        const filteredIssues = ev.issues.filter((issue) => issue.code !== 'OK');
+        filteredIssues.push({
+          code: 'EXCEEDS_MAX_DC_POWER',
+          level: 'warning',
+          messageEn: `Total inverter input (${totalPanels} panels · ${totalDcPowerW.toLocaleString()}W) exceeds max limit (${maxByPower} panels · ${inverter.maxDcPowerW.toLocaleString()}W) by +${excessPanels} panel${excessPanels === 1 ? '' : 's'} (+${excessWatts.toLocaleString()}W). Power clipping may occur.`,
+          messageMy: `စုစုပေါင်း Solar (${totalPanels} ချပ် · ${totalDcPowerW.toLocaleString()}W) သည် Inverter အများဆုံးခံနိုင်ရည် (${maxByPower} ချပ် · ${inverter.maxDcPowerW.toLocaleString()}W) ထက် +${excessPanels} ချပ် (+${excessWatts.toLocaleString()}W) ကျော်နေပါသည်။ နေရောင်ပြင်းချိန် Watt ကန့်သတ် (Clipping) ဖြစ်နိုင်ပါသည်။`,
+          messageZh: `总输入组件 (${totalPanels} 块 · ${totalDcPowerW.toLocaleString()}W) 超出逆变器上限 (${maxByPower} 块 · ${inverter.maxDcPowerW.toLocaleString()}W) 约 +${excessPanels} 块 (+${excessWatts.toLocaleString()}W)，强光时段可能发生削峰限功率。`,
+        });
+        return {
+          ...ev,
+          severity: ev.severity === 'danger' ? 'danger' : 'warning',
+          issues: filteredIssues,
+        };
+      })
+    : mpptEvaluations;
+
+  const activeEvals = finalMpptEvaluations.filter((e) => e.severity !== 'unused');
   let overallSeverity: ValidationSeverity = 'unused';
   if (activeEvals.some((e) => e.severity === 'danger')) {
     overallSeverity = 'danger';
@@ -364,7 +403,7 @@ export function calculateStringSizing(
     recommendedMaxPanels,
     optimalPanelsPerString,
     isRangeValid,
-    mpptEvaluations,
+    mpptEvaluations: finalMpptEvaluations,
     totalPanels,
     totalDcPowerW,
     dcAcRatio,
@@ -374,61 +413,281 @@ export function calculateStringSizing(
   };
 }
 
+export interface AutoStringResult {
+  configs: MpptChannelConfig[];
+  totalPanels: number;
+  maxSafeTotalPanels: number;
+  status:
+    | 'ok'
+    | 'incompatible'
+    | 'capped_by_power'
+    | 'capped_by_voltage'
+    | 'below_min_string';
+}
+
+function emptyMpptConfigs(mpptCount: number): MpptChannelConfig[] {
+  return Array.from({ length: mpptCount }, (_, idx) => ({
+    mpptIndex: idx + 1,
+    stringsCount: 0,
+    panelsPerString: 0,
+    stringPanels: [],
+  }));
+}
+
+function distributeTotalAcrossActiveSlots(
+  activeSlots: Array<{ mpptIndex: number }>,
+  targetTotal: number,
+  minPerString: number,
+  maxPerString: number
+): number[] | null {
+  const k = activeSlots.length;
+  if (k === 0) return null;
+  if (targetTotal < k * minPerString || targetTotal > k * maxPerString) return null;
+
+  const base = Math.floor(targetTotal / k);
+  let rem = targetTotal - base * k;
+  const counts = new Array<number>(k).fill(base);
+
+  // Group slot indices by MPPT so parallel strings on the same MPPT stay equal length
+  const groupsMap = new Map<number, number[]>();
+  activeSlots.forEach((slot, idx) => {
+    const arr = groupsMap.get(slot.mpptIndex) || [];
+    arr.push(idx);
+    groupsMap.set(slot.mpptIndex, arr);
+  });
+
+  const groups = Array.from(groupsMap.values());
+  const multiGroups = groups.filter((g) => g.length > 1).sort((a, b) => b.length - a.length);
+  const singleGroups = groups.filter((g) => g.length === 1);
+
+  if (rem > 0) {
+    // Prefer assigning full group increments to parallel MPPTs first (prevents mismatch)
+    for (const group of multiGroups) {
+      if (rem >= group.length && base + 1 <= maxPerString) {
+        for (const idx of group) counts[idx] += 1;
+        rem -= group.length;
+      }
+    }
+    // Fill leftover single panels into single-string MPPTs
+    for (const group of singleGroups) {
+      if (rem <= 0) break;
+      const idx = group[0];
+      if (counts[idx] + 1 <= maxPerString) {
+        counts[idx] += 1;
+        rem -= 1;
+      }
+    }
+    // If still unallocated (odd remainder on all-parallel MPPTs), spread only if no better k exists
+    if (rem > 0) {
+      return null;
+    }
+  }
+
+  return counts;
+}
+
+export function buildSmartAutoMpptConfigs(
+  panel: SolarPanel,
+  inverter: Inverter,
+  climate: SiteClimate,
+  desiredTotalPanels?: number
+): AutoStringResult {
+  const tCellColdC = climate.minAmbientTempC;
+  const tCellHotC = climate.maxAmbientTempC + climate.cellTempRiseC;
+  const panelVocColdV = calculateTempAdjustedVoltage(panel.vocV, panel.tempCoeffVocPct, tCellColdC);
+  const panelVmpHotV = calculateTempAdjustedVoltage(panel.vmpV, panel.tempCoeffVmpPct, tCellHotC);
+  const panelVmpColdV = calculateTempAdjustedVoltage(panel.vmpV, panel.tempCoeffVmpPct, tCellColdC);
+  const effectiveMaxDc = inverter.maxDcVoltageV * (1 - Math.max(0, climate.vocSafetyMarginPct) / 100);
+
+  if (panel.pmaxW <= 0 || panelVocColdV <= 0 || panelVmpHotV <= 0 || inverter.mpptCount <= 0) {
+    return {
+      configs: emptyMpptConfigs(Math.max(0, inverter.mpptCount)),
+      totalPanels: 0,
+      maxSafeTotalPanels: 0,
+      status: 'incompatible',
+    };
+  }
+
+  const minP = Math.max(1, Math.ceil(inverter.mpptMinV / panelVmpHotV));
+  const maxVocP = Math.floor(effectiveMaxDc / panelVocColdV);
+  const maxMpptP = panelVmpColdV > 0 ? Math.floor(inverter.mpptMaxV / panelVmpColdV) : maxVocP;
+  const safeMaxP =
+    maxVocP >= 1
+      ? maxMpptP >= minP
+        ? Math.min(maxVocP, maxMpptP)
+        : maxVocP
+      : 0;
+
+  if (safeMaxP < 1 || minP > maxVocP) {
+    return {
+      configs: emptyMpptConfigs(inverter.mpptCount),
+      totalPanels: 0,
+      maxSafeTotalPanels: 0,
+      status: 'incompatible',
+    };
+  }
+
+  // Collect safe string slots per MPPT (strictly respecting Isc & Imp limits; fallback to Isc if Imp < 1 panel)
+  const channelSafeStrings = new Map<number, number>();
+  let totalImpSafe = 0;
+  for (let i = 1; i <= inverter.mpptCount; i++) {
+    const chLimit = getMpptStringsLimit(inverter, i);
+    const chMaxIsc = getMpptMaxIscA(inverter, i);
+    const chMaxImp = getMpptMaxImpA(inverter, i);
+    const safeByIsc = panel.iscA > 0 ? Math.min(chLimit, Math.floor(chMaxIsc / panel.iscA)) : chLimit;
+    const safeByImp = panel.impA > 0 ? Math.min(chLimit, Math.floor(chMaxImp / panel.impA)) : chLimit;
+    const chSafe = Math.min(safeByIsc, safeByImp);
+    channelSafeStrings.set(i, chSafe);
+    totalImpSafe += chSafe;
+  }
+
+  if (totalImpSafe === 0) {
+    for (let i = 1; i <= inverter.mpptCount; i++) {
+      const chLimit = getMpptStringsLimit(inverter, i);
+      const chMaxIsc = getMpptMaxIscA(inverter, i);
+      const safeByIsc = panel.iscA > 0 ? Math.min(chLimit, Math.floor(chMaxIsc / panel.iscA)) : chLimit;
+      channelSafeStrings.set(i, safeByIsc);
+    }
+  }
+
+  // Round-robin ordering: fill 1S on every MPPT first before stacking 2S parallel strings
+  const maxStringsPerAnyMppt = Math.max(...Array.from(channelSafeStrings.values()), 0);
+  const slots: Array<{ mpptIndex: number; round: number }> = [];
+  for (let round = 1; round <= maxStringsPerAnyMppt; round++) {
+    for (let i = 1; i <= inverter.mpptCount; i++) {
+      if ((channelSafeStrings.get(i) ?? 0) >= round) {
+        slots.push({ mpptIndex: i, round });
+      }
+    }
+  }
+
+  if (slots.length === 0) {
+    return {
+      configs: emptyMpptConfigs(inverter.mpptCount),
+      totalPanels: 0,
+      maxSafeTotalPanels: 0,
+      status: 'incompatible',
+    };
+  }
+
+  const maxByPower = Math.floor(inverter.maxDcPowerW / panel.pmaxW);
+  const maxByVoltageAndStrings = slots.length * safeMaxP;
+  const maxSafeTotalPanels = Math.min(maxByPower, maxByVoltageAndStrings);
+
+  if (maxSafeTotalPanels < 1) {
+    return {
+      configs: emptyMpptConfigs(inverter.mpptCount),
+      totalPanels: 0,
+      maxSafeTotalPanels: 0,
+      status: 'incompatible',
+    };
+  }
+
+  const buildConfigsFromCounts = (
+    activeSlots: Array<{ mpptIndex: number }>,
+    counts: number[]
+  ): MpptChannelConfig[] => {
+    const byMppt = new Map<number, number[]>();
+    for (let i = 1; i <= inverter.mpptCount; i++) {
+      byMppt.set(i, []);
+    }
+    activeSlots.forEach((slot, idx) => {
+      const n = counts[idx] ?? 0;
+      if (n > 0) {
+        const list = byMppt.get(slot.mpptIndex) || [];
+        list.push(n);
+        byMppt.set(slot.mpptIndex, list);
+      }
+    });
+    return Array.from({ length: inverter.mpptCount }, (_, idx) => {
+      const mpptIndex = idx + 1;
+      const list = byMppt.get(mpptIndex) || [];
+      return {
+        mpptIndex,
+        stringsCount: list.length,
+        panelsPerString: list.length > 0 ? Math.max(...list) : 0,
+        stringPanels: list,
+      };
+    });
+  };
+
+  let status: AutoStringResult['status'] = 'ok';
+  let targetTotal = maxSafeTotalPanels;
+
+  if (typeof desiredTotalPanels === 'number' && !Number.isNaN(desiredTotalPanels)) {
+    const requested = Math.max(0, Math.round(desiredTotalPanels));
+    if (requested === 0) {
+      return {
+        configs: emptyMpptConfigs(inverter.mpptCount),
+        totalPanels: 0,
+        maxSafeTotalPanels,
+        status: 'ok',
+      };
+    }
+    if (requested > maxSafeTotalPanels) {
+      targetTotal = maxSafeTotalPanels;
+      status = maxByPower <= maxByVoltageAndStrings ? 'capped_by_power' : 'capped_by_voltage';
+    } else if (requested < minP) {
+      const firstMppt = slots[0].mpptIndex;
+      const configs = emptyMpptConfigs(inverter.mpptCount);
+      configs[firstMppt - 1] = {
+        mpptIndex: firstMppt,
+        stringsCount: 1,
+        panelsPerString: requested,
+        stringPanels: [requested],
+      };
+      return {
+        configs,
+        totalPanels: requested,
+        maxSafeTotalPanels,
+        status: 'below_min_string',
+      };
+    } else {
+      targetTotal = requested;
+    }
+  }
+
+  // First try exact targetTotal with zero parallel mismatch across the largest possible k
+  for (let tryTotal = targetTotal; tryTotal >= minP; tryTotal--) {
+    for (let k = slots.length; k >= 1; k--) {
+      const activeSlots = slots.slice(0, k);
+      const counts = distributeTotalAcrossActiveSlots(activeSlots, tryTotal, minP, safeMaxP);
+      if (counts) {
+        return {
+          configs: buildConfigsFromCounts(activeSlots, counts),
+          totalPanels: tryTotal,
+          maxSafeTotalPanels,
+          status,
+        };
+      }
+    }
+  }
+
+  // Final fallback (e.g., all-parallel MPPTs with an odd target): allow 1-panel difference safely
+  const fallbackK = Math.max(1, Math.min(slots.length, Math.ceil(targetTotal / safeMaxP)));
+  const fallbackSlots = slots.slice(0, fallbackK);
+  const base = Math.floor(targetTotal / fallbackK);
+  let rem = targetTotal - base * fallbackK;
+  const fallbackCounts = new Array<number>(fallbackK).fill(base);
+  for (let i = 0; i < fallbackK && rem > 0; i++) {
+    if (fallbackCounts[i] < safeMaxP) {
+      fallbackCounts[i] += 1;
+      rem -= 1;
+    }
+  }
+  const actualTotal = fallbackCounts.reduce((acc, n) => acc + n, 0);
+  return {
+    configs: buildConfigsFromCounts(fallbackSlots, fallbackCounts),
+    totalPanels: actualTotal,
+    maxSafeTotalPanels,
+    status,
+  };
+}
+
 export function buildAutoMpptConfigs(
   panel: SolarPanel,
   inverter: Inverter,
   climate: SiteClimate
 ): MpptChannelConfig[] {
-  const tCellColdC = climate.minAmbientTempC;
-  const tCellHotC = climate.maxAmbientTempC + climate.cellTempRiseC;
-  const panelVocColdV = calculateTempAdjustedVoltage(panel.vocV, panel.tempCoeffVocPct, tCellColdC);
-  const panelVocHotV = calculateTempAdjustedVoltage(panel.vocV, panel.tempCoeffVocPct, tCellHotC);
-  const panelVmpHotV = calculateTempAdjustedVoltage(panel.vmpV, panel.tempCoeffVmpPct, tCellHotC);
-  const panelVmpColdV = calculateTempAdjustedVoltage(panel.vmpV, panel.tempCoeffVmpPct, tCellColdC);
-  const effectiveMaxDc = inverter.maxDcVoltageV * (1 - Math.max(0, climate.vocSafetyMarginPct) / 100);
-
-  const minP = Math.max(
-    Math.ceil(inverter.mpptMinV / panelVmpHotV),
-    1
-  );
-  const maxVocP = Math.max(1, Math.floor(effectiveMaxDc / panelVocColdV));
-  const maxMpptP = Math.max(1, Math.floor(inverter.mpptMaxV / panelVmpColdV));
-  const recMaxP = Math.min(maxVocP, maxMpptP);
-  const target = Math.round(inverter.nominalDcVoltageV / panel.vmpV);
-  const panelsPerString =
-    recMaxP >= minP
-      ? Math.min(recMaxP, Math.max(minP, target))
-      : Math.min(maxVocP, Math.max(1, target));
-
-  let remainingPowerBudget = inverter.maxDcPowerW;
-  const configs: MpptChannelConfig[] = [];
-
-  for (let i = 1; i <= inverter.mpptCount; i++) {
-    const chStringLimit = getMpptStringsLimit(inverter, i);
-    const chMaxImp = getMpptMaxImpA(inverter, i);
-    const chMaxSafeStrings = Math.max(
-      1,
-      Math.min(chStringLimit, Math.floor(chMaxImp / panel.impA) || 1)
-    );
-
-    let stringsCount = 0;
-    for (let s = chMaxSafeStrings; s >= 1; s--) {
-      if (s * panelsPerString * panel.pmaxW <= remainingPowerBudget + panel.pmaxW * 0.5) {
-        stringsCount = s;
-        break;
-      }
-    }
-    if (i === 1 && stringsCount === 0) {
-      stringsCount = 1;
-    }
-    remainingPowerBudget -= stringsCount * panelsPerString * panel.pmaxW;
-    configs.push({
-      mpptIndex: i,
-      stringsCount,
-      panelsPerString,
-      stringPanels: Array.from({ length: stringsCount }, () => panelsPerString),
-    });
-  }
-
-  return configs;
+  return buildSmartAutoMpptConfigs(panel, inverter, climate).configs;
 }
